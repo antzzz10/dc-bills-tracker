@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-01T04:14:56.277Z",
+  "generatedAt": "2026-12-02T12:00:03.206Z",
   "source": "Congress.gov API, bill cosponsors endpoint (withdrawn cosponsors excluded), checked daily by the bill tracker",
   "bills": [
     {
@@ -23,7 +23,7 @@
       },
       "congressGovUrl": "https://www.congress.gov/bill/119th-congress/house-bill/51",
       "complete": true,
-      "checkedAt": "2026-12-01T04:13:53.969Z",
+      "checkedAt": "2026-12-02T11:59:17.794Z",
       "cosponsors": [
         {
           "bioguideId": "A000370",
@@ -1979,7 +1979,7 @@
       },
       "congressGovUrl": "https://www.congress.gov/bill/119th-congress/senate-bill/51",
       "complete": true,
-      "checkedAt": "2026-12-01T04:14:08.619Z",
+      "checkedAt": "2026-12-02T11:59:26.932Z",
       "cosponsors": [
         {
           "bioguideId": "A000382",
