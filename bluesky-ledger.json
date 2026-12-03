@@ -1,6 +1,6 @@
 {
   "seededAt": "2026-11-14T13:42:52.807Z",
-  "updatedAt": "2026-12-02T11:59:53.543Z",
+  "updatedAt": "2026-12-03T16:26:16.999Z",
   "entries": {
     "hr6578": {
       "measure": "119:H.R.6578",
@@ -95,7 +95,7 @@
     "hr5242-secondchance": {
       "measure": "119:H.R.5242",
       "stage": null,
-      "cosponsors": 1
+      "cosponsors": null
     },
     "hr5163": {
       "measure": "119:H.R.5163",
@@ -135,7 +135,7 @@
     "hconres14-cruz": {
       "measure": "119:H.CON.RES.14",
       "stage": null,
-      "cosponsors": 0
+      "cosponsors": null
     },
     "hr4851": {
       "measure": "119:H.R.4851",
@@ -145,7 +145,7 @@
     "hr7-s186": {
       "measure": "119:H.R.7",
       "stage": null,
-      "cosponsors": 136
+      "cosponsors": 137
     },
     "hr1968-abortion": {
       "measure": "119:H.R.1968",
@@ -205,12 +205,12 @@
     "hr5242-perry-cameras": {
       "measure": "119:H.R.5242",
       "stage": null,
-      "cosponsors": 1
+      "cosponsors": null
     },
     "hr5242-perry-rightturn": {
       "measure": "119:H.R.5242",
       "stage": null,
-      "cosponsors": 1
+      "cosponsors": null
     },
     "hr5525": {
       "measure": "119:H.R.5525",
