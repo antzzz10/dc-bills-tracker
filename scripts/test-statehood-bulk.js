@@ -132,7 +132,14 @@ const payload = store => buildStatehoodPayload({ store: { bills: { s51: store } 
   const monitor = readFileSync(new URL('./monitor-bills.js', import.meta.url), 'utf-8');
   // With the bill from the bulk file too, the count is left unknown (null), so even an
   // entry with no stored count gets none from bulk rows; from the API bill, it is the API's.
-  eq(/fetchResult\.complete && fetchResult\.source === 'govinfo'\) \{[\s\S]{0,600}cosponsorsCount = record\.source === GOVINFO\s+\? null\s+: Number\.isInteger\(bill\.cosponsors\?\.count\) \? bill\.cosponsors\.count : 0;/.test(monitor), true, 'the monitor never takes the count from bulk rows');
+  {
+    const branch = monitor.slice(monitor.indexOf("if (fetchResult.complete && fetchResult.source === 'govinfo') {"), monitor.indexOf('} else if (fetchResult.complete) {'));
+    eq(/if \(record\.source === GOVINFO\) \{\s+cosponsorsCount = null;/.test(branch), true, 'a bulk bill: the count is unknown, never the bulk rows counted');
+    eq(/\} else if \(Number\.isInteger\(bill\.cosponsors\?\.count\)\) \{\s+cosponsorsCount = bill\.cosponsors\.count;/.test(branch), true, 'an API bill: its own count');
+    eq(/\} else if \(bill\.cosponsors === undefined\) \{\s+cosponsorsCount = 0;/.test(branch), true, 'an API bill with no cosponsor block has none');
+    eq(/\} else \{\s+cosponsorsCount = null;\s+missingParts\.push\('cosponsors \(no count in the bill record\)'\);/.test(branch), true, 'an API block without a count is unknown, not zero');
+    eq(/fetchResult\.count/.test(branch.replace(/console\.log\([^\n]*\n/g, '')), false, 'the bulk list\'s own count sets nothing in this branch');
+  }
   eq(guardBulkStatus({ ...status, cosponsorsCount: null }, {}, {}, {}).status.cosponsorsCount, null, 'an unknown count stays unknown with nothing stored');
   // A list that differs is an error, counted once per lookup.
   eq(/const difference = bulkDiffersFromStored\(fetchResult, previous\);[\s\S]{0,900}const already = errors\.find\(e => e\.billNumber === billNumber && e\.section === section\);\s+if \(already\) already\.reason = `\$\{already\.reason\}; \$\{reason\}`;\s+else errors\.push\(\{ billNumber, section, reason \}\);/.test(monitor), true, 'a list that differs is an error, joined to the lookup\'s own error if it has one');

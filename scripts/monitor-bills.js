@@ -607,9 +607,18 @@ async function fetchBillStatus(billNumber, congress, { fullCosponsorList = false
         // With the bill from the API, the count is the API bill record's own. With the
         // bill from the bulk file too, its count is those same bulk rows counted, so it
         // is left unknown this run (null) and whatever is stored, or nothing, stays.
-        cosponsorsCount = record.source === GOVINFO
-          ? null
-          : Number.isInteger(bill.cosponsors?.count) ? bill.cosponsors.count : 0;
+        // The API bill record's count is read as for any other bill: the block is left
+        // out for a bill with no cosponsors, and a block without a count is unknown.
+        if (record.source === GOVINFO) {
+          cosponsorsCount = null;
+        } else if (Number.isInteger(bill.cosponsors?.count)) {
+          cosponsorsCount = bill.cosponsors.count;
+        } else if (bill.cosponsors === undefined) {
+          cosponsorsCount = 0;
+        } else {
+          cosponsorsCount = null;
+          missingParts.push('cosponsors (no count in the bill record)');
+        }
         console.log(`  ↪️  Cosponsor list read from GovInfo's bulk file to compare with the stored list: ${fetchResult.count}`);
       } else if (fetchResult.complete) {
         cosponsorsCount = fetchResult.count;
