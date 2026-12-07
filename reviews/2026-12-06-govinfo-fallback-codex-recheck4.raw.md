@@ -1,0 +1,11 @@
+**2 MATERIAL findings; 0 BLOCKERs.**
+
+- **MATERIAL — An API read can replace a later House voice vote with an older roll call.** [monitor-bills.js](scripts/monitor-bills.js:335) sorts actions newest first but continues through older House passages and assigns each roll-call result to `houseVote`. If a bill passed by roll call, then passed again by voice vote after the earlier passage was vacated, the API path can select the older tally. The new check at [line 927](scripts/monitor-bills.js:927) now permits that tally to replace the stored later voice-vote record. The write replaces the whole record with the roll call’s date, tally, party breakdown, source and verification date; it does not retain the voice-vote date or method. This can publish the earlier passage as the current one.
+
+- **MATERIAL — A stored voice-vote record can crash the passed-bills display.** [PassedBillsSection.jsx](src/components/PassedBillsSection.jsx:106) reads `vote.vote.yeas` and, at line 108, `.nays` after checking only that the passage record exists. If an advanced anti-DC bill has a date-only House or Senate passage and a reader expands its section, rendering throws. This is a pre-existing read, but the revised bulk guard deliberately preserves such records. The current date-only record I found is a routine bill, which is not passed to this component.
+
+The bulk guard otherwise holds both chambers’ tallies when their stored passage is a voice vote, for both fully bulk and mixed API/bulk reads; it also holds the Senate no-roll marker. An API-only read bypasses that guard as intended. The House `needsUpdate` condition no longer dereferences a missing `vote`. The two display lines above are the only other unguarded stored-passage yea/nay reads I found; the Senate helpers, banner and lint checks guard their tally reads.
+
+`node scripts/test-bill-source.js` passed 107 checks, and the Senate vote tests passed. I traced the House write and failure scenarios in code; I did not run an end-to-end monitor or browser test. This supplied copy is not a Git repository, so Git status and history could not be verified. No files were changed.
+
+DO NOT SHIP
