@@ -11,7 +11,7 @@ import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { CURRENT_CONGRESS } from './config.js';
 import { isProvision } from '../src/lib/measureStatus.js';
-import { fetchFullCosponsorList, cosponsorListFromBulk, acceptBulkList, nextStoreRecord, sponsorRecord, congressGovBillUrl } from './lib/statehood.js';
+import { fetchFullCosponsorList, cosponsorListFromBulk, bulkDiffersFromStored, confirmedByBulk, nextStoreRecord, sponsorRecord, congressGovBillUrl } from './lib/statehood.js';
 import { redactKey } from './lib/congress-api.js';
 import { collectEvents, composePosts } from './lib/bluesky-posts.js';
 import { createBillSource, guardBulkStatus, GOVINFO } from './lib/bill-source.js';
@@ -581,25 +581,34 @@ async function fetchBillStatus(billNumber, congress, { fullCosponsorList = false
     let cosponsorsCount = 0;
     let flagship = null;
     if (fullCosponsorList) {
-      // From the API's cosponsors endpoint, or, when the API is not answering, from the
-      // same bulk file the bill was read from (it holds every row). The run does not
-      // spend minutes on API retries that will not succeed. Whether a bulk list may
-      // replace the stored one is decided by the caller, which has the stored list.
+      // From the API's cosponsors endpoint. When the API is not answering, the run does
+      // not spend minutes on retries that will not succeed: the list is read from the
+      // bulk file that came with the bill or its actions instead (it holds every row),
+      // marked as such. A bulk list is never stored or published; the caller, which has
+      // the stored list, uses it only to confirm that list is unchanged.
       const apiAnswering = record.source !== GOVINFO && !billSource.apiDown();
       const fetchResult = apiAnswering
         ? await fetchFullCosponsorList({
           apiBase: API_BASE_URL, congress, billType, number, apiKey: CONGRESS_API_KEY,
           fetchOptions: { timeoutMs: REQUEST_TIMEOUT_MS }
         })
-        : record.source === GOVINFO && record.cosponsorRows
-          ? cosponsorListFromBulk(record.cosponsorRows, { billCount: bill.cosponsors?.count ?? 0 })
+        : record.cosponsorRows
+          ? cosponsorListFromBulk(record.cosponsorRows)
           : { complete: false, reason: 'Congress.gov is not answering; the list was not refreshed' };
       // The bill record and the list are two requests; they must report the same count.
-      if (fetchResult.complete && Number.isInteger(bill.cosponsors?.count) && bill.cosponsors.count !== fetchResult.count) {
+      // (A bulk list is not held to the bill record's count: when the bill came from the
+      // API the two are different copies, and the caller compares it with the stored list.)
+      if (fetchResult.complete && fetchResult.source !== 'govinfo' && Number.isInteger(bill.cosponsors?.count) && bill.cosponsors.count !== fetchResult.count) {
         fetchResult.complete = false;
         fetchResult.reason = `list has ${fetchResult.count}, bill record says ${bill.cosponsors.count}`;
       }
-      if (fetchResult.complete) {
+      if (fetchResult.complete && fetchResult.source === 'govinfo') {
+        // A bulk list only confirms the stored one, so it never sets the entry's count:
+        // that stays the bill record's own (from the API, or held at the stored value
+        // when the bill came from the bulk file too).
+        cosponsorsCount = Number.isInteger(bill.cosponsors?.count) ? bill.cosponsors.count : 0;
+        console.log(`  ↪️  Cosponsor list read from GovInfo's bulk file to compare with the stored list: ${fetchResult.count}`);
+      } else if (fetchResult.complete) {
         cosponsorsCount = fetchResult.count;
         console.log(`  ✓ Full cosponsor list: ${fetchResult.count} (${fetchResult.withdrawnCount} withdrawn, excluded; ${fetchResult.pages} page(s))`);
       } else {
@@ -1175,33 +1184,35 @@ async function monitorBills() {
 
       const isFlagship = section === 'supportBills' && bill.flagship === true;
       let { status } = await lookup(billNumber, congress, section, { fullCosponsorList: isFlagship });
-      // True when the statehood bill's list was read from the bulk file and accepted: its
-      // length is then the entry's cosponsor count (see guardBulkStatus).
-      let listFromBulk = false;
       if (isFlagship) {
-        // A list from the bulk file replaces the stored one only if it holds everyone
-        // the stored list does; otherwise it is treated as a list that did not arrive.
-        let fetchResult = status?.flagship?.fetchResult;
+        const previous = statehoodStore.bills[bill.id];
+        const fetchResult = status?.flagship?.fetchResult;
+        const now = new Date().toISOString();
         if (fetchResult?.source === 'govinfo') {
-          const accepted = acceptBulkList(fetchResult, statehoodStore.bills[bill.id]);
-          if (accepted.problem) {
-            console.log(`  ⏸️  Kept the stored cosponsor list: ${accepted.problem}`);
-            staleBulk.push(`${billNumber} (cosponsor list)`);
-            fetchResult = { complete: false, reason: accepted.problem };
+          // The bulk file never replaces the stored list. When it agrees with it member
+          // for member, the stored list is stamped as checked today against that copy;
+          // when it differs, the stored list and its date stay, and the difference is an
+          // error like any other part that did not arrive, so it is seen and counted.
+          const difference = bulkDiffersFromStored(fetchResult, previous);
+          if (difference) {
+            console.log(`  ⏸️  Kept the stored cosponsor list and its date: ${difference}`);
+            errors.push({ billNumber, section, reason: `Cosponsor list not confirmed: Congress.gov did not answer, and ${difference}` });
+            statehoodStore.bills[bill.id] = nextStoreRecord({ previous, entry: bill, billMeta: null, fetchResult: { complete: false, reason: difference }, now });
           } else {
-            fetchResult = accepted.list;
-            listFromBulk = true;
+            console.log(`  ✓ Cosponsor list confirmed unchanged against GovInfo's bulk file (${previous.cosponsors.length})`);
+            statehoodStore.bills[bill.id] = confirmedByBulk(previous, now);
           }
+        } else {
+          // Recorded whether or not the lookup succeeded: a failure keeps the last complete
+          // list and its checkedAt, and notes the failure beside it.
+          statehoodStore.bills[bill.id] = nextStoreRecord({
+            previous,
+            entry: bill,
+            billMeta: status?.flagship?.billMeta,
+            fetchResult,
+            now
+          });
         }
-        // Recorded whether or not the lookup succeeded: a failure keeps the last complete
-        // list and its checkedAt, and notes the failure beside it.
-        statehoodStore.bills[bill.id] = nextStoreRecord({
-          previous: statehoodStore.bills[bill.id],
-          entry: bill,
-          billMeta: status?.flagship?.billMeta,
-          fetchResult,
-          now: new Date().toISOString()
-        });
         statehoodTouched = true;
       }
       if (!status) continue;
@@ -1210,7 +1221,7 @@ async function monitorBills() {
       // A record read from a bulk file may not show less than an earlier run stored from
       // the API: such fields are held at the stored value (scripts/lib/bill-source.js).
       // The entry is still written and recorded, so history has no gap for it.
-      const guarded = guardBulkStatus(status, stored, STAGE_RANK, bill.passage, { countFromList: listFromBulk });
+      const guarded = guardBulkStatus(status, stored, STAGE_RANK, bill.passage);
       status = guarded.status;
       if (guarded.held.length > 0) {
         console.log(`  ⏸️  GovInfo's file shows less than is stored; kept the stored ${guarded.held.join(', ')}`);

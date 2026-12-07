@@ -209,31 +209,42 @@ export function cosponsorListFromBulk(rows, { billCount } = {}) {
 }
 
 /**
- * Decide whether a list read from the bulk file may replace the stored one, and in what
- * form. Returns { list } to use, or { problem } saying why it may not be.
+ * Whether a list read from the bulk file says exactly what the stored list says: the
+ * same members, each with the same sign-on date. Returns null when it does, or the first
+ * difference found.
  *
- * The bulk copy can be behind the API, and a list that is behind would un-publish a
- * member who has signed on. So it must hold every stored cosponsor, each with the same
- * sign-on date. A list that drops or re-dates one is not taken: it is either behind, or
- * records a withdrawal, and a withdrawal waits for the API to confirm it.
- *
- * A member already in the stored list keeps the stored record. The bulk file spells some
- * names without their accents ("Lujan" for the API's "Luján", seen 2026-12-06 on S. 51),
- * and the API's spelling is the one to publish. Only members new to the list are taken
- * from the bulk file, as it gives them.
+ * A bulk list is never published. The bulk copy can be behind the API by an unknown
+ * amount, so a difference cannot be read: a member it lacks may have signed on since, one
+ * it adds may have withdrawn since, and it spells some names without their accents
+ * ("Lujan" for the API's "Luján", seen 2026-12-06 on S. 51). What it can do is confirm:
+ * when it agrees with the stored list member for member, the stored list has been checked
+ * against a second copy of the record today, and nothing about it changes but the date.
+ * Any difference waits for the API.
  */
-export function acceptBulkList(list, previous) {
-  if (!list?.complete) return { problem: list?.reason || 'no list' };
-  if (!previous?.complete) return { list };
-  const now = new Map(list.cosponsors.map(c => [c.bioguideId, c]));
-  const stored = new Map();
-  for (const before of previous.cosponsors || []) {
-    const match = now.get(before.bioguideId);
-    if (!match) return { problem: `the bulk file does not list ${before.name} (${before.bioguideId}), who is in the stored list` };
-    if (match.sponsorshipDate !== before.sponsorshipDate) return { problem: `the bulk file dates ${before.name} (${before.bioguideId}) differently from the stored list` };
-    stored.set(before.bioguideId, before);
+export function bulkDiffersFromStored(list, previous) {
+  if (!list?.complete) return list?.reason || 'no list';
+  if (!previous?.complete) return 'there is no complete stored list for the bulk file to confirm';
+  const stored = new Map((previous.cosponsors || []).map(c => [c.bioguideId, c]));
+  const read = new Map(list.cosponsors.map(c => [c.bioguideId, c]));
+  for (const [id, before] of stored) {
+    const match = read.get(id);
+    if (!match) return `the bulk file does not list ${before.name} (${id}), who is in the stored list`;
+    if (match.sponsorshipDate !== before.sponsorshipDate) return `the bulk file dates ${before.name} (${id}) differently from the stored list`;
   }
-  return { list: { ...list, cosponsors: list.cosponsors.map(c => stored.get(c.bioguideId) || c) } };
+  for (const [id, now] of read) {
+    if (!stored.has(id)) return `the bulk file lists ${now.name} (${id}), who is not in the stored list`;
+  }
+  return null;
+}
+
+/**
+ * The stored record after a bulk file confirmed it: the same record, list, names, order
+ * and bill facts, with a new checkedAt and a mark saying the check was against the bulk
+ * copy. An earlier failure note is dropped, since this check succeeded.
+ */
+export function confirmedByBulk(previous, now) {
+  const { lastFailure, ...record } = previous;
+  return { ...record, checkedAt: now, listSource: 'govinfo' };
 }
 
 /**
@@ -257,10 +268,6 @@ export function nextStoreRecord({ previous, entry, billMeta, fetchResult, now })
       congressGovUrl: billMeta.congressGovUrl,
       complete: true,
       checkedAt: now,
-      // Where this list was read: the API's cosponsors endpoint, or GovInfo's bulk file
-      // when the API did not answer. Recorded only for the bulk file, so a list from the
-      // API is stored exactly as before.
-      ...(fetchResult.source === 'govinfo' ? { listSource: 'govinfo' } : {}),
       withdrawnCount: fetchResult.withdrawnCount,
       cosponsors: fetchResult.cosponsors
     };
@@ -323,6 +330,8 @@ export function buildStatehoodPayload({ store, billsData, currentCongress, gener
       complete
     };
     if (complete) row.checkedAt = rec.checkedAt;
+    // 'govinfo' when the last check confirmed the stored list against GovInfo's bulk
+    // copy and did not read the API (confirmedByBulk). Absent after any API read.
     if (complete && rec.listSource === 'govinfo') row.listSource = 'govinfo';
     row.cosponsors = cosponsors;
     // Unavailable is not zero: without a complete list there are no totals to state.
@@ -331,13 +340,13 @@ export function buildStatehoodPayload({ store, billsData, currentCongress, gener
   });
   const order = { house: 0, senate: 1 };
   rows.sort((a, b) => (b.congress - a.congress) || (order[a.chamber] - order[b.chamber]));
-  // Say so when any list on the page came from the bulk file, which can be some hours
+  // Say so when any list's last check was against the bulk copy, which can be some hours
   // behind the API.
   const fromBulk = rows.some(r => r.listSource === 'govinfo');
   return {
     generatedAt,
     source: fromBulk
-      ? "Congress.gov API, bill cosponsors endpoint, or GovInfo's bulk bill-status file when the API does not answer (withdrawn cosponsors excluded), checked daily by the bill tracker"
+      ? "Congress.gov API, bill cosponsors endpoint (withdrawn cosponsors excluded), checked daily by the bill tracker. Where a row has listSource \"govinfo\", the API did not answer on its last check and the list was confirmed unchanged against GovInfo's bulk bill-status file"
       : 'Congress.gov API, bill cosponsors endpoint (withdrawn cosponsors excluded), checked daily by the bill tracker',
     bills: rows
   };

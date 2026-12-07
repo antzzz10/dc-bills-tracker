@@ -149,12 +149,8 @@ const BULK_FLAGS = ['hasFloorVote', 'hasCommitteeHearing', 'hasCommitteeMarkup']
  *   stored         the entry's stored `status` block
  *   rank           stage → number (the monitor's STAGE_RANK)
  *   storedPassage  the entry's stored `passage` block ({ house, senate }), when it has one
- *   countFromList  true for the statehood bill when its full cosponsor list was read
- *                  from the bulk file and accepted (scripts/lib/statehood.js): the count
- *                  is then that list's length and is written with it, so the card and
- *                  the list never disagree
  */
-export function guardBulkStatus(status, stored = {}, rank = {}, storedPassage = {}, { countFromList = false } = {}) {
+export function guardBulkStatus(status, stored = {}, rank = {}, storedPassage = {}) {
   const billFromBulk = status?.source === GOVINFO;
   const actionsFromBulk = billFromBulk || status?.actionsSource === GOVINFO;
   if (!status || !actionsFromBulk) return { status, held: [] };
@@ -196,7 +192,7 @@ export function guardBulkStatus(status, stored = {}, rank = {}, storedPassage = 
   }
 
   if (billFromBulk) {
-    if (!countFromList && Number.isInteger(stored.cosponsors) && Number.isInteger(next.cosponsorsCount) && next.cosponsorsCount !== stored.cosponsors) {
+    if (Number.isInteger(stored.cosponsors) && Number.isInteger(next.cosponsorsCount) && next.cosponsorsCount !== stored.cosponsors) {
       next.cosponsorsCount = stored.cosponsors;
       held.push('cosponsors');
     }
