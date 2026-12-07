@@ -1189,7 +1189,7 @@ async function monitorBills() {
       // A record read from a bulk file may not show less than an earlier run stored from
       // the API: such fields are held at the stored value (scripts/lib/bill-source.js).
       // The entry is still written and recorded, so history has no gap for it.
-      const guarded = guardBulkStatus(status, stored, STAGE_RANK);
+      const guarded = guardBulkStatus(status, stored, STAGE_RANK, bill.passage);
       status = guarded.status;
       if (guarded.held.length > 0) {
         console.log(`  ⏸️  GovInfo's file shows less than is stored; kept the stored ${guarded.held.join(', ')}`);
@@ -1276,11 +1276,11 @@ async function monitorBills() {
     const congress = congressOf(first, 'riders', billNumber);
     if (!congress) continue;
 
-    const { status } = await lookup(billNumber, congress, 'riders');
-    if (!status) continue;
+    const { status: parentStatus } = await lookup(billNumber, congress, 'riders');
+    if (!parentStatus) continue;
 
     // Only when Congress.gov itself answered: a bulk file is a copy.
-    if (status.source !== GOVINFO) stampValidation('riders', riders.map(r => r.id));
+    if (parentStatus.source !== GOVINFO) stampValidation('riders', riders.map(r => r.id));
     // A spending bill has no stored status of its own, so its last known values come from
     // the previous run's history. Without this, a failed actions request ranks it low for
     // a day and the recovery reads as "priority escalated".
@@ -1292,6 +1292,11 @@ async function monitorBills() {
       hasCommitteeMarkup: prev.hasCommitteeMarkup,
       cosponsors: prev.cosponsorsCount
     };
+    // The same rule as for an entry: a record read from a bulk file may not show less
+    // than the last run recorded, or its recovery would be announced as news.
+    const guarded = guardBulkStatus(parentStatus, stored, STAGE_RANK);
+    const status = guarded.status;
+    if (guarded.held.length > 0) staleBulk.push(`${billNumber} (${guarded.held.join(', ')})`);
     const priorityInfo = calculatePriority({
       ...status,
       hasFloorVote: status.hasFloorVote ?? stored.hasFloorVote ?? false,
@@ -1334,11 +1339,12 @@ async function monitorBills() {
 
   // Generate report
   // Say in the email which source the run used, whenever it was not the API alone.
-  if (billSource.counts.bulk > 0) {
+  const { api: fromApi, bulk: fromBulk, mixed: partBulk } = billSource.counts;
+  if (fromBulk + partBulk > 0) {
     knownGaps.push({
       billNumber: 'Source',
       section: 'bills',
-      reason: `Congress.gov did not answer for ${billSource.counts.bulk} of ${billSource.counts.bulk + billSource.counts.api} bill records; those were read from GovInfo's bulk bill-status files, which can be some hours behind`
+      reason: `Congress.gov did not fully answer for ${fromBulk + partBulk} of ${fromApi + fromBulk + partBulk} bill records; ${fromBulk} were read from GovInfo's bulk bill-status files and ${partBulk} had only their action list read from them. The bulk files can be some hours behind`
     });
   }
   if (staleBulk.length > 0) {

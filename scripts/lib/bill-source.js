@@ -109,17 +109,23 @@ const BULK_FLAGS = ['hasFloorVote', 'hasCommitteeHearing', 'hasCommitteeMarkup']
  *   - a stage of the same rank as the stored one is not swapped for it (the monitor's
  *     own guard already refuses a lower rank), so one chamber's passage is not
  *     re-announced as the other's;
+ *   - a recorded vote already stored for a chamber is not replaced: a bulk list that
+ *     stops short of the latest passage would put an earlier tally on the card;
  * and, when the bill record itself came from the bulk file:
- *   - a cosponsor count is not lowered;
+ *   - a stored cosponsor count is not changed at all, up or down. A copy that is behind
+ *     can be higher (before a withdrawal) as well as lower, and either would be a false
+ *     figure and, at five or more, a false "cosponsor jump" in the email. The count
+ *     waits for the API;
  *   - the latest action is not replaced by an earlier one, or by different words on the
  *     same date.
  * Returns { status, held }: a copy (the caller's object may be shared by several
  * entries), and the names of the fields that were held, for the run's notes. A status
  * from the API alone is returned as it is.
- *   stored  the entry's stored `status` block
- *   rank    stage → number (the monitor's STAGE_RANK)
+ *   stored         the entry's stored `status` block
+ *   rank           stage → number (the monitor's STAGE_RANK)
+ *   storedPassage  the entry's stored `passage` block ({ house, senate }), when it has one
  */
-export function guardBulkStatus(status, stored = {}, rank = {}) {
+export function guardBulkStatus(status, stored = {}, rank = {}, storedPassage = {}) {
   const billFromBulk = status?.source === GOVINFO;
   const actionsFromBulk = billFromBulk || status?.actionsSource === GOVINFO;
   if (!status || !actionsFromBulk) return { status, held: [] };
@@ -139,8 +145,24 @@ export function guardBulkStatus(status, stored = {}, rank = {}) {
     held.push('stage');
   }
 
+  if (next.passageInfo && ((storedPassage?.house && next.passageInfo.houseVote) || (storedPassage?.senate && (next.passageInfo.senateVote || next.passageInfo.senateLatestWithoutRoll)))) {
+    const passage = { ...next.passageInfo };
+    if (storedPassage.house && passage.houseVote) {
+      passage.houseVote = null;
+      held.push('House vote');
+    }
+    if (storedPassage.senate && (passage.senateVote || passage.senateLatestWithoutRoll)) {
+      // Neither a tally nor "the latest passage had no roll call": both are read from
+      // the action list, and either could describe an earlier passage.
+      passage.senateVote = null;
+      passage.senateLatestWithoutRoll = null;
+      held.push('Senate vote');
+    }
+    next.passageInfo = passage;
+  }
+
   if (billFromBulk) {
-    if (Number.isInteger(stored.cosponsors) && Number.isInteger(next.cosponsorsCount) && next.cosponsorsCount < stored.cosponsors) {
+    if (Number.isInteger(stored.cosponsors) && Number.isInteger(next.cosponsorsCount) && next.cosponsorsCount !== stored.cosponsors) {
       next.cosponsorsCount = stored.cosponsors;
       held.push('cosponsors');
     }
@@ -191,7 +213,9 @@ export function createBillSource({
   const recent = [];
   let open = false;
   let loadsSinceOpen = 0;
-  const counts = { api: 0, bulk: 0, apiFailures: 0 };
+  // api: both parts from the API; bulk: both from the bulk file; mixed: the API's bill
+  // with the bulk file's actions.
+  const counts = { api: 0, bulk: 0, mixed: 0, apiFailures: 0 };
   const apiDown = () => open;
   const note = failed => {
     recent.push(failed);
@@ -281,20 +305,25 @@ export function createBillSource({
           log(`  ↪️  Congress.gov did not return the actions (${apiError}); trying GovInfo`);
         }
       }
-      // The bill arrived from the API and is the newer record, so it is kept. The bulk
-      // file's action list is used beside it only when it reaches the same latest action,
-      // in the same words: then the two describe the same moment. A bulk list that stops
-      // short would give a stage older than the bill's own latest action.
-      counts.api += 1;
+      // The bill arrived from the API, so it is kept. The bulk file's action list is used
+      // beside it only when the two describe the same moment: the list holds the bill's
+      // latest action in the same words, and nothing dated after it. A list that stops
+      // short would give a stage older than the bill's latest action; one that runs
+      // ahead (the API served an older cached bill) would put a newer stage under an
+      // older date.
       try {
         const bulk = await fromBulk(congress, billType, number);
         const latest = bill.latestAction || {};
         const reaches = bulk.actions.some(a => a.actionDate === latest.actionDate && a.text === latest.text);
-        if (reaches) {
+        const ahead = bulk.actions.some(a => a.actionDate > latest.actionDate);
+        if (reaches && !ahead) {
+          counts.mixed += 1;
           return { bill, actions: bulk.actions, actionsError: null, source: CONGRESS_GOV, actionsSource: GOVINFO, updateDate: bulk.updateDate };
         }
-        return { bill, actions: null, actionsError: `${apiError}; GovInfo's file does not reach the bill's latest action`, source: CONGRESS_GOV };
+        counts.api += 1;
+        return { bill, actions: null, actionsError: `${apiError}; GovInfo's file ${ahead ? 'runs ahead of' : 'does not reach'} the bill's latest action`, source: CONGRESS_GOV };
       } catch (bulkError) {
+        counts.api += 1;
         return { bill, actions: null, actionsError: `${apiError}; GovInfo: ${redactKey(bulkError.message)}`, source: CONGRESS_GOV };
       }
     }

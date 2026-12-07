@@ -89,6 +89,26 @@ eq(guardBulkStatus(bulkStatus(), stored, RANK).held, [], 'an equal record holds 
   const g = guardBulkStatus(bulkStatus({ cosponsorsCount: 18 }), stored, RANK);
   eq([g.status.cosponsorsCount, g.held], [20, ['cosponsors']], 'a lower count is not written');
 }
+// Nor a higher one: a copy that is behind can predate a withdrawal, and a false rise of
+// five would be announced as a cosponsor jump. The count waits for the API.
+{
+  const g = guardBulkStatus(bulkStatus({ cosponsorsCount: 26 }), stored, RANK);
+  eq([g.status.cosponsorsCount, g.held], [20, ['cosponsors']], 'a higher count is not written either');
+}
+// A vote already stored for a chamber is not replaced from a bulk action list, which may
+// stop at an earlier passage. A chamber with no stored vote takes the one that was read.
+{
+  const votes = { stage: 'passed-house', houseVote: { yeas: 220, nays: 200 }, senateVote: { yeas: 51, nays: 49 }, senateLatestWithoutRoll: false };
+  const both = guardBulkStatus(bulkStatus({ passageInfo: votes }), stored, RANK, { house: { vote: { yeas: 224, nays: 194 } }, senate: { vote: { yeas: 52, nays: 48 } } });
+  eq([both.status.passageInfo.houseVote, both.status.passageInfo.senateVote, both.status.passageInfo.senateLatestWithoutRoll, both.held], [null, null, null, ['House vote', 'Senate vote']], 'stored votes kept');
+  const houseOnly = guardBulkStatus(bulkStatus({ passageInfo: votes }), stored, RANK, { house: { vote: { yeas: 224, nays: 194 } } });
+  eq([houseOnly.status.passageInfo.houseVote, houseOnly.status.passageInfo.senateVote.yeas, houseOnly.held], [null, 51, ['House vote']], 'a first Senate vote is taken');
+  const none = guardBulkStatus(bulkStatus({ passageInfo: votes }), stored, RANK, {});
+  eq([none.status.passageInfo.houseVote.yeas, none.held], [220, []], 'no stored votes, nothing held');
+  const noRoll = guardBulkStatus(bulkStatus({ passageInfo: { stage: 'passed-house', senateVote: null, senateLatestWithoutRoll: true } }), stored, RANK, { senate: { vote: { yeas: 52, nays: 48 } } });
+  eq([noRoll.status.passageInfo.senateLatestWithoutRoll, noRoll.held], [null, ['Senate vote']], '"no roll call" from a bulk list does not retire a stored tally');
+  eq(votes.houseVote.yeas, 220, 'the caller\'s passage object is not changed');
+}
 {
   const g = guardBulkStatus(bulkStatus({ hasFloorVote: false, hasCommitteeHearing: false }), stored, RANK);
   eq([g.status.hasFloorVote, g.status.hasCommitteeHearing, g.status.hasCommitteeMarkup, g.held], [true, true, false, ['hasFloorVote', 'hasCommitteeHearing']], 'a flag already true stays true');
@@ -109,7 +129,7 @@ eq(guardBulkStatus(bulkStatus(), stored, RANK).held, [], 'an equal record holds 
 {
   const fresh = bulkStatus({ cosponsorsCount: 25, hasCommitteeMarkup: true, latestAction: 'Became Public Law.', latestActionDate: '2026-12-05', passageInfo: { stage: 'enacted' } });
   const g = guardBulkStatus(fresh, stored, RANK);
-  eq([g.status.cosponsorsCount, g.status.hasCommitteeMarkup, g.status.latestActionDate, g.status.passageInfo.stage, g.held], [25, true, '2026-12-05', 'enacted', []], 'newer values pass');
+  eq([g.status.cosponsorsCount, g.status.hasCommitteeMarkup, g.status.latestActionDate, g.status.passageInfo.stage, g.held], [20, true, '2026-12-05', 'enacted', ['cosponsors']], 'newer actions and a further stage pass; the count waits');
 }
 // A lower-ranked stage is left for the monitor's own guard, which keeps the stored one.
 eq(guardBulkStatus(bulkStatus({ passageInfo: { stage: null } }), stored, RANK).held, [], 'no stage read');
@@ -133,7 +153,10 @@ eq(guardBulkStatus(bulkStatus({ passageInfo: { stage: null } }), stored, RANK).h
   eq([g.status === api, g.held], [true, []], 'API as it is');
 }
 eq(guardBulkStatus(null, stored, RANK), { status: null, held: [] }, 'no status');
-eq(guardBulkStatus(bulkStatus({ cosponsorsCount: 18 }), {}, RANK).held, [], 'nothing stored, nothing to hold');
+{
+  const g = guardBulkStatus(bulkStatus({ cosponsorsCount: 18 }), {}, RANK);
+  eq([g.status.cosponsorsCount, g.held], [18, []], 'nothing stored: the bulk count is the first one');
+}
 eq(guardBulkStatus(bulkStatus({ cosponsorsCount: null }), stored, RANK).status.cosponsorsCount, null, 'an unknown count stays unknown');
 
 // ---- Choosing the source --------------------------------------------------------------
@@ -163,7 +186,7 @@ const apiUp = url => ok(url.includes('/actions') ? apiActions : apiBill);
   const r = await s.load(119, 's', 900);
   eq([r.source, r.bill.title, r.actions.length, r.actionsError], [CONGRESS_GOV, 'From the API', 1, null], 'API first');
   eq(s.calls, ['api:bill', 'api:actions'], 'GovInfo not asked');
-  eq(s.counts, { api: 1, bulk: 0, apiFailures: 0 }, 'counts');
+  eq(s.counts, { api: 1, bulk: 0, mixed: 0, apiFailures: 0 }, 'counts');
 }
 // The API stalls on the bill: the whole record comes from GovInfo.
 {
@@ -180,6 +203,17 @@ const apiUp = url => ok(url.includes('/actions') ? apiActions : apiBill);
   const s = source({ api: url => (url.includes('/actions') ? stall() : ok(same)), bulk: bulkS900 });
   const r = await s.load(119, 's', 900);
   eq([r.source, r.actionsSource, r.bill.title, r.bill.cosponsors.count, r.actions.length], [CONGRESS_GOV, GOVINFO, 'From the API', 9, 6], 'API bill, bulk actions');
+  eq(s.counts, { api: 0, bulk: 0, mixed: 1, apiFailures: 1 }, 'counted as a mixed read');
+}
+{
+  // The API served an older bill (its latest action is the 2025 referral, which the bulk
+  // list also holds) while the bulk list runs on to the 2026 passage. Not the same moment.
+  const older = { bill: { title: 'From the API', latestAction: { actionDate: '2025-03-06', text: s900.actions.find(a => a.actionDate === '2025-03-06' && /^Read twice/.test(a.text)).text } } };
+  const s = source({ api: url => (url.includes('/actions') ? stall() : ok(older)), bulk: bulkS900 });
+  const r = await s.load(119, 's', 900);
+  eq([r.source, r.actions], [CONGRESS_GOV, null], 'a bulk list that runs ahead of the API bill is not used');
+  eq(/GovInfo's file runs ahead of the bill's latest action/.test(r.actionsError), true, 'and the reason is given');
+  eq(s.counts.mixed, 0, 'not a mixed read');
 }
 {
   // The API's bill is ahead of the bulk file: the bulk list would give an older stage.
@@ -203,7 +237,7 @@ const apiUp = url => ok(url.includes('/actions') ? apiActions : apiBill);
   eq(s.calls.filter(c => c.startsWith('api')).length, 3, 'three attempts, then none');
   eq(s.calls.filter(c => c === 'bulk').length, 5, 'every lookup still answered');
   eq(s.apiDown(), true, 'marked down');
-  eq(s.counts, { api: 0, bulk: 5, apiFailures: 3 }, 'counts');
+  eq(s.counts, { api: 0, bulk: 5, mixed: 0, apiFailures: 3 }, 'counts');
 }
 // The 2026-12-06 pattern: every bill request answers (cached) and every actions request
 // stalls. A count that each success reset would never trip; this does, on the third bill.
