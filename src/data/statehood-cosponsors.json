@@ -21,7 +21,7 @@
       },
       "congressGovUrl": "https://www.congress.gov/bill/119th-congress/house-bill/51",
       "complete": true,
-      "checkedAt": "2026-12-03T16:22:30.018Z",
+      "checkedAt": "2026-12-07T04:15:24.012Z",
       "withdrawnCount": 0,
       "cosponsors": [
         {
@@ -1906,10 +1906,7 @@
           "isOriginalCosponsor": false
         }
       ],
-      "lastFailure": {
-        "at": "2026-12-07T03:31:57.746Z",
-        "reason": "Congress.gov is not answering; the list was not refreshed"
-      }
+      "listSource": "govinfo"
     },
     "s51": {
       "id": "s51",
@@ -1931,7 +1928,7 @@
       },
       "congressGovUrl": "https://www.congress.gov/bill/119th-congress/senate-bill/51",
       "complete": true,
-      "checkedAt": "2026-12-03T16:23:04.124Z",
+      "checkedAt": "2026-12-07T04:15:37.723Z",
       "withdrawnCount": 0,
       "cosponsors": [
         {
@@ -2322,10 +2319,7 @@
           "isOriginalCosponsor": false
         }
       ],
-      "lastFailure": {
-        "at": "2026-12-07T03:32:00.676Z",
-        "reason": "Congress.gov is not answering; the list was not refreshed"
-      }
+      "listSource": "govinfo"
     }
   }
 }
