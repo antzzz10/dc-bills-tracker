@@ -147,29 +147,93 @@ export async function fetchFullCosponsorList({ apiBase, congress, billType, numb
   if (rows.length !== expectedRows) {
     return { complete: false, reason: `received ${rows.length} rows (kept ${kept.length} + withdrawn ${withdrawn.length}) ≠ ${expectedRows} expected incl. withdrawn`, firstPage };
   }
-  const ids = new Set();
-  for (const r of kept) {
-    if (!r.bioguideId || !r.state || !r.party || !/^\d{4}-\d{2}-\d{2}$/.test(r.sponsorshipDate || '') || !r.lastName) {
-      return { complete: false, reason: `row missing required fields (${r.bioguideId || 'no id'})`, firstPage };
-    }
-    if (ids.has(r.bioguideId)) return { complete: false, reason: `duplicate row ${r.bioguideId}`, firstPage };
-    ids.add(r.bioguideId);
-  }
-
-  // Stable order, so an unchanged list produces an unchanged file: join date, then surname.
-  kept.sort((a, b) =>
-    a.sponsorshipDate.localeCompare(b.sponsorshipDate) ||
-    a.lastName.localeCompare(b.lastName) ||
-    a.bioguideId.localeCompare(b.bioguideId));
+  const problem = rowProblem(kept);
+  if (problem) return { complete: false, reason: problem, firstPage };
 
   return {
     complete: true,
-    cosponsors: kept.map(cosponsorRecord),
+    cosponsors: sortRows(kept).map(cosponsorRecord),
     count: counts.count,
     withdrawnCount: withdrawn.length,
     pages,
     firstPage
   };
+}
+
+/** Why these kept rows cannot be published, or null: a missing field, or a member twice. */
+function rowProblem(kept) {
+  const ids = new Set();
+  for (const r of kept) {
+    if (!r.bioguideId || !r.state || !r.party || !/^\d{4}-\d{2}-\d{2}$/.test(r.sponsorshipDate || '') || !r.lastName) {
+      return `row missing required fields (${r.bioguideId || 'no id'})`;
+    }
+    if (ids.has(r.bioguideId)) return `duplicate row ${r.bioguideId}`;
+    ids.add(r.bioguideId);
+  }
+  return null;
+}
+
+// Stable order, so an unchanged list produces an unchanged file: join date, then surname.
+function sortRows(kept) {
+  return [...kept].sort((a, b) =>
+    a.sponsorshipDate.localeCompare(b.sponsorshipDate) ||
+    a.lastName.localeCompare(b.lastName) ||
+    a.bioguideId.localeCompare(b.bioguideId));
+}
+
+/**
+ * The same list, read from GovInfo's bulk bill-status file when the API does not answer
+ * (scripts/lib/bill-source.js). The file holds every cosponsor row in one piece, so there
+ * are no pages to walk; the rows get the same checks as the API's, and the result has the
+ * same shape, marked `source: 'govinfo'`.
+ *
+ * `billCount` is the count the same file's bill record gave; the two must agree.
+ */
+export function cosponsorListFromBulk(rows, { billCount } = {}) {
+  if (!Array.isArray(rows)) return { complete: false, reason: 'no cosponsor rows in the bulk file' };
+  const withdrawn = rows.filter(r => r.sponsorshipWithdrawnDate);
+  const kept = rows.filter(r => !r.sponsorshipWithdrawnDate);
+  if (Number.isInteger(billCount) && billCount !== kept.length) {
+    return { complete: false, reason: `bulk list has ${kept.length}, its bill record says ${billCount}` };
+  }
+  const problem = rowProblem(kept);
+  if (problem) return { complete: false, reason: `bulk file: ${problem}` };
+  return {
+    complete: true,
+    source: 'govinfo',
+    cosponsors: sortRows(kept).map(cosponsorRecord),
+    count: kept.length,
+    withdrawnCount: withdrawn.length,
+    pages: 0
+  };
+}
+
+/**
+ * Decide whether a list read from the bulk file may replace the stored one, and in what
+ * form. Returns { list } to use, or { problem } saying why it may not be.
+ *
+ * The bulk copy can be behind the API, and a list that is behind would un-publish a
+ * member who has signed on. So it must hold every stored cosponsor, each with the same
+ * sign-on date. A list that drops or re-dates one is not taken: it is either behind, or
+ * records a withdrawal, and a withdrawal waits for the API to confirm it.
+ *
+ * A member already in the stored list keeps the stored record. The bulk file spells some
+ * names without their accents ("Lujan" for the API's "Luján", seen 2026-12-06 on S. 51),
+ * and the API's spelling is the one to publish. Only members new to the list are taken
+ * from the bulk file, as it gives them.
+ */
+export function acceptBulkList(list, previous) {
+  if (!list?.complete) return { problem: list?.reason || 'no list' };
+  if (!previous?.complete) return { list };
+  const now = new Map(list.cosponsors.map(c => [c.bioguideId, c]));
+  const stored = new Map();
+  for (const before of previous.cosponsors || []) {
+    const match = now.get(before.bioguideId);
+    if (!match) return { problem: `the bulk file does not list ${before.name} (${before.bioguideId}), who is in the stored list` };
+    if (match.sponsorshipDate !== before.sponsorshipDate) return { problem: `the bulk file dates ${before.name} (${before.bioguideId}) differently from the stored list` };
+    stored.set(before.bioguideId, before);
+  }
+  return { list: { ...list, cosponsors: list.cosponsors.map(c => stored.get(c.bioguideId) || c) } };
 }
 
 /**
@@ -193,6 +257,10 @@ export function nextStoreRecord({ previous, entry, billMeta, fetchResult, now })
       congressGovUrl: billMeta.congressGovUrl,
       complete: true,
       checkedAt: now,
+      // Where this list was read: the API's cosponsors endpoint, or GovInfo's bulk file
+      // when the API did not answer. Recorded only for the bulk file, so a list from the
+      // API is stored exactly as before.
+      ...(fetchResult.source === 'govinfo' ? { listSource: 'govinfo' } : {}),
       withdrawnCount: fetchResult.withdrawnCount,
       cosponsors: fetchResult.cosponsors
     };
@@ -255,6 +323,7 @@ export function buildStatehoodPayload({ store, billsData, currentCongress, gener
       complete
     };
     if (complete) row.checkedAt = rec.checkedAt;
+    if (complete && rec.listSource === 'govinfo') row.listSource = 'govinfo';
     row.cosponsors = cosponsors;
     // Unavailable is not zero: without a complete list there are no totals to state.
     row.totals = complete ? computeTotals(cosponsors, chamber) : null;
@@ -262,9 +331,14 @@ export function buildStatehoodPayload({ store, billsData, currentCongress, gener
   });
   const order = { house: 0, senate: 1 };
   rows.sort((a, b) => (b.congress - a.congress) || (order[a.chamber] - order[b.chamber]));
+  // Say so when any list on the page came from the bulk file, which can be some hours
+  // behind the API.
+  const fromBulk = rows.some(r => r.listSource === 'govinfo');
   return {
     generatedAt,
-    source: 'Congress.gov API, bill cosponsors endpoint (withdrawn cosponsors excluded), checked daily by the bill tracker',
+    source: fromBulk
+      ? "Congress.gov API, bill cosponsors endpoint, or GovInfo's bulk bill-status file when the API does not answer (withdrawn cosponsors excluded), checked daily by the bill tracker"
+      : 'Congress.gov API, bill cosponsors endpoint (withdrawn cosponsors excluded), checked daily by the bill tracker',
     bills: rows
   };
 }

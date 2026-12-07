@@ -81,6 +81,10 @@ jobs:
       - name: Test bill sources (offline)
         run: node scripts/test-bill-source.js
 
+      # The statehood bill's cosponsor list when it is read from GovInfo's bulk file.
+      - name: Test statehood list from the bulk file (offline)
+        run: node scripts/test-statehood-bulk.js
+
       - name: Test filtered links (offline)
         run: node scripts/test-url-filters.js
 

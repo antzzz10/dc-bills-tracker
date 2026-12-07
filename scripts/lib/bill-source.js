@@ -42,6 +42,9 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
  *              cosponsors: { count } }   count leaves out withdrawn cosponsors, as the API's does;
  *              the block is absent for a bill with none, as in the API
  *   actions  [{ actionDate, text, type }]
+ *   cosponsorRows  every cosponsor row, withdrawn ones included, with the fields the
+ *              API's cosponsors endpoint gives (scripts/lib/statehood.js reads them for
+ *              the statehood bill's full list)
  *   updateDate  when the Library of Congress last changed the record
  * Throws when the file is not the bill that was asked for, or lacks what a status needs:
  * a wrong or half-formed file must fail the lookup, never fill a card.
@@ -86,16 +89,37 @@ export function parseBillStatus(xml, { congress, billType, number }) {
   if (!actions.some(a => a.actionDate === latest.actionDate && a.text === latest.text)) throw new Error('latest action is not in the action list');
   if (actions.some(a => a.actionDate > latest.actionDate)) throw new Error('an action is dated after the latest action');
 
-  const cosponsorRows = items(b.cosponsors);
-  const active = cosponsorRows.filter(c => !text(c.sponsorshipWithdrawnDate)).length;
+  // A member, with the API's field names. `district` is a whole number or absent (a
+  // senator, or a delegate, has none), as the API gives it.
+  const member = m => {
+    const out = {
+      bioguideId: text(m.bioguideId),
+      fullName: text(m.fullName),
+      firstName: text(m.firstName),
+      middleName: text(m.middleName),
+      lastName: text(m.lastName),
+      suffixName: text(m.suffixName),
+      party: text(m.party),
+      state: text(m.state),
+    };
+    if (/^\d+$/.test(text(m.district) || '')) out.district = Number(m.district);
+    return out;
+  };
+  const cosponsorRows = items(b.cosponsors).map(c => ({
+    ...member(c),
+    sponsorshipDate: text(c.sponsorshipDate),
+    sponsorshipWithdrawnDate: text(c.sponsorshipWithdrawnDate),
+    isOriginalCosponsor: text(c.isOriginalCosponsor) === 'True',
+  }));
+  const active = cosponsorRows.filter(c => !c.sponsorshipWithdrawnDate).length;
   const bill = {
     title,
     introducedDate,
     latestAction: latest,
-    sponsors: items(b.sponsors).map(s => ({ fullName: text(s.fullName) })).filter(s => s.fullName),
+    sponsors: items(b.sponsors).map(member).filter(s => s.fullName),
   };
   if (cosponsorRows.length > 0) bill.cosponsors = { count: active };
-  return { bill, actions, updateDate: text(b.updateDate) };
+  return { bill, actions, cosponsorRows, updateDate: text(b.updateDate) };
 }
 
 const BULK_FLAGS = ['hasFloorVote', 'hasCommitteeHearing', 'hasCommitteeMarkup'];
@@ -125,8 +149,12 @@ const BULK_FLAGS = ['hasFloorVote', 'hasCommitteeHearing', 'hasCommitteeMarkup']
  *   stored         the entry's stored `status` block
  *   rank           stage → number (the monitor's STAGE_RANK)
  *   storedPassage  the entry's stored `passage` block ({ house, senate }), when it has one
+ *   countFromList  true for the statehood bill when its full cosponsor list was read
+ *                  from the bulk file and accepted (scripts/lib/statehood.js): the count
+ *                  is then that list's length and is written with it, so the card and
+ *                  the list never disagree
  */
-export function guardBulkStatus(status, stored = {}, rank = {}, storedPassage = {}) {
+export function guardBulkStatus(status, stored = {}, rank = {}, storedPassage = {}, { countFromList = false } = {}) {
   const billFromBulk = status?.source === GOVINFO;
   const actionsFromBulk = billFromBulk || status?.actionsSource === GOVINFO;
   if (!status || !actionsFromBulk) return { status, held: [] };
@@ -168,7 +196,7 @@ export function guardBulkStatus(status, stored = {}, rank = {}, storedPassage = 
   }
 
   if (billFromBulk) {
-    if (Number.isInteger(stored.cosponsors) && Number.isInteger(next.cosponsorsCount) && next.cosponsorsCount !== stored.cosponsors) {
+    if (!countFromList && Number.isInteger(stored.cosponsors) && Number.isInteger(next.cosponsorsCount) && next.cosponsorsCount !== stored.cosponsors) {
       next.cosponsorsCount = stored.cosponsors;
       held.push('cosponsors');
     }
@@ -324,7 +352,7 @@ export function createBillSource({
         const ahead = bulk.actions.some(a => a.actionDate > latest.actionDate);
         if (reaches && !ahead) {
           counts.mixed += 1;
-          return { bill, actions: bulk.actions, actionsError: null, source: CONGRESS_GOV, actionsSource: GOVINFO, updateDate: bulk.updateDate };
+          return { bill, actions: bulk.actions, actionsError: null, source: CONGRESS_GOV, actionsSource: GOVINFO, updateDate: bulk.updateDate, cosponsorRows: bulk.cosponsorRows };
         }
         counts.api += 1;
         return { bill, actions: null, actionsError: `${apiError}; GovInfo's file ${ahead ? 'runs ahead of' : 'does not reach'} the bill's latest action`, source: CONGRESS_GOV };
@@ -337,7 +365,7 @@ export function createBillSource({
     try {
       const bulk = await fromBulk(congress, billType, number);
       counts.bulk += 1;
-      return { bill: bulk.bill, actions: bulk.actions, actionsError: null, source: GOVINFO, updateDate: bulk.updateDate };
+      return { bill: bulk.bill, actions: bulk.actions, actionsError: null, source: GOVINFO, updateDate: bulk.updateDate, cosponsorRows: bulk.cosponsorRows };
     } catch (error) {
       if (error instanceof HttpError && error.status === 404) {
         throw new Error(`Congress.gov did not answer, and GovInfo has no file for this number (HTTP 404)`);

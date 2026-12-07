@@ -60,9 +60,20 @@ Rules and tests: `scripts/lib/bill-source.js`, `scripts/test-bill-source.js`.
 Kept as "did not arrive this run", so the stored values stay:
 
 - **House roll-call tallies.** They come from the API's house-vote endpoint.
-- **The statehood bill's full cosponsor list** (H.R. 51 and S. 51). The stored list stays
-  with the date it was last complete, so the statehood page's "Last checked" goes stale
-  while the API is down.
+- **Cosponsor counts** on bills other than the statehood bill: a stored count is not
+  changed from a bulk file.
+
+**Changed 2026-12-06, later the same day (Andria: "I don't understand why the date
+can't be today if we did check today just from a backup source"):** the statehood bill's
+full cosponsor list (H.R. 51 and S. 51) is now read from the bulk file too when the API
+does not answer, and stamped as checked. It replaces the stored list only if it holds
+every stored cosponsor with the same sign-on date; one that drops or re-dates a member
+is either behind or a withdrawal, and waits for the API. A member already stored keeps
+the stored record, because the bulk file spells some names without their accents
+("Lujan" for "Luján"). A list read this way is marked `listSource: "govinfo"` in the
+store and the published file, and the published `source` line says so. Checked against
+the live files that day: H.R. 51's 209 rows were identical to the stored list, and S.
+51's 43 differed only in that one accent. Tests: `scripts/test-statehood-bulk.js`.
 
 The weekly bill search and the member roster also use the API and are unchanged.
 
