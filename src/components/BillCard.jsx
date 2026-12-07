@@ -7,6 +7,7 @@ import { CURRENT_CONGRESS } from '../data/config'
 import { getCongressGovUrl } from './congressLink'
 import Icon from './Icon'
 import { track, EVENTS } from '../lib/analytics'
+import PairStatus from './PairStatus'
 
 const ATTACK_TYPE_LABEL = {
   direct: 'Direct attack',
@@ -149,6 +150,7 @@ function BillCard({ bill, variant = 'attack' }) {
           </div>
 
           {bill.description && <p className="bill-description">{bill.description}</p>}
+          <PairStatus bill={bill} className="bill-description" />
 
           {(bill.congressGovLink || getCongressLink(bill.billNumbers[0])) && (
             <a

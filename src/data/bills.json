@@ -1976,9 +1976,10 @@
       ],
       "title": "Make American Flags in America Act of 2025",
       "sponsors": [
-        "Sen Ted Cruz"
+        "Sen Ted Cruz",
+        "Rep Nick Langworthy"
       ],
-      "description": "Senate companion to H.R. 1421. Requires U.S. flags on federal property to be domestically manufactured. Defines the DC government as a \"federal agency,\" reinforcing the constitutional framework that denies DC self-governance. No state government is classified this way",
+      "description": "Requires U.S. flags on federal property to be domestically manufactured. Defines the DC government as a \"federal agency,\" reinforcing the constitutional framework that denies DC self-governance. No state government is classified this way",
       "category": "other",
       "position": "oppose",
       "type": "bill",
@@ -1999,7 +2000,16 @@
       "congress": 119,
       "congressValidated": true,
       "passage": {},
-      "congressValidatedDate": "2026-08-04"
+      "congressValidatedDate": "2026-08-04",
+      "companions": [
+        {
+          "billNumber": "H.R. 1421",
+          "stage": null,
+          "lastAction": "Referred to the Committee on the Judiciary, and in addition to the Committee on Energy and Commerce, for a period to be subsequently determined by the Speaker, in each case for consideration of such provisions as fall within the jurisdiction of the committee concerned.",
+          "lastActionDate": "2025-02-18",
+          "cosponsors": 53
+        }
+      ]
     },
     {
       "id": "hr3766",
@@ -2427,52 +2437,18 @@
       "congressValidatedDate": "2026-08-04"
     },
     {
-      "id": "hr1421",
-      "billNumbers": [
-        "H.R. 1421"
-      ],
-      "title": "Make American Flags in America Act of 2025",
-      "sponsors": [
-        "Rep Nick Langworthy"
-      ],
-      "description": "Requires U.S. flags on federal property to be domestically manufactured. Defines the DC government as a \"federal agency,\" reinforcing the constitutional framework that denies DC self-governance. No state government is classified this way",
-      "category": "other",
-      "position": "oppose",
-      "type": "bill",
-      "attackType": "partial",
-      "priority": "low",
-      "prioritySource": "manual",
-      "status": {
-        "stage": null,
-        "lastAction": "Referred to the Committee on the Judiciary, and in addition to the Committee on Energy and Commerce, for a period to be subsequently determined by the Speaker, in each case for consideration of such provisions as fall within the jurisdiction of the committee concerned.",
-        "lastActionDate": "2025-02-18",
-        "hasCommitteeHearing": false,
-        "hasCommitteeMarkup": false,
-        "hasFloorVote": false,
-        "cosponsors": 53,
-        "committees": [
-          "Judiciary",
-          "Energy and Commerce"
-        ],
-        "introducedDate": "2025-02-18"
-      },
-      "congressGovLink": "https://www.congress.gov/bill/119th-congress/house-bill/1421",
-      "congress": 119,
-      "congressValidated": true,
-      "passage": {},
-      "congressValidatedDate": "2026-08-04"
-    },
-    {
       "id": "hr954",
       "billNumbers": [
-        "H.R. 954"
+        "H.R. 954",
+        "S. 3710"
       ],
       "title": "SOAR Permanent Authorization Act",
       "fullTitle": "Scholarships for Opportunity and Results Permanent Authorization Act",
       "sponsors": [
-        "Rep John Moolenaar"
+        "Rep John Moolenaar",
+        "Sen Ron Johnson"
       ],
-      "description": "Would permanently authorize the federally imposed SOAR program, which includes the DC Opportunity Scholarship Program (private school vouchers), at $75 million a year, up from $60 million, removing the periodic reauthorization votes that are the only remaining moments of democratic accountability for this program DC residents never asked for",
+      "description": "Would permanently authorize the federally imposed SOAR program, which includes the DC Opportunity Scholarship Program (private school vouchers), at $75 million a year, up from $60 million, removing the periodic reauthorization votes that are the only remaining moments of democratic accountability for this program DC residents never asked for. The Senate version, S. 3710, adds provisions: it would split the $75 million evenly among private-school vouchers, DC public schools and DC charter schools starting in fiscal year 2027, extend vouchers to pre-K, allow the grant to the organization that runs the voucher program to be renewed for up to five more years without competition, and let a majority of that organization's board live anywhere in the Washington region instead of in DC",
       "category": "education",
       "position": "oppose",
       "type": "bill",
@@ -2492,11 +2468,19 @@
         ],
         "introducedDate": "2025-02-04"
       },
-      "congressGovLink": "https://www.congress.gov/bill/119th-congress/house-bill/954",
       "congress": 119,
       "congressValidated": true,
       "congressValidatedDate": "2026-08-04",
-      "passage": {}
+      "passage": {},
+      "companions": [
+        {
+          "billNumber": "S. 3710",
+          "stage": null,
+          "lastAction": "Read twice and referred to the Committee on Homeland Security and Governmental Affairs.",
+          "lastActionDate": "2026-01-28",
+          "cosponsors": 1
+        }
+      ]
     },
     {
       "id": "hjres31",
@@ -3093,46 +3077,6 @@
         "introducedDate": "2026-08-06"
       },
       "attackType": "direct",
-      "passage": {}
-    },
-    {
-      "id": "s3710",
-      "billNumbers": [
-        "S. 3710",
-        "H.R. 954"
-      ],
-      "title": "SOAR Permanent Authorization Act",
-      "fullTitle": "Scholarships for Opportunity and Results Permanent Authorization Act",
-      "sponsors": [
-        "Sen Ron Johnson"
-      ],
-      "description": "Senate version of H.R. 954, with added provisions. Would permanently authorize $75 million a year for the federally imposed SOAR program, split evenly among private-school vouchers, DC public schools and DC charter schools, starting in fiscal year 2027. Would also extend vouchers to pre-K, allow the grant to the organization that runs the voucher program to be renewed for up to five more years without competition, and let a majority of that organization's board live anywhere in the Washington region instead of in DC",
-      "category": "education",
-      "position": "oppose",
-      "type": "bill",
-      "attackType": "direct",
-      "priority": "low",
-      "prioritySource": "manual",
-      "provisional": false,
-      "reviewedDate": "2026-11-12",
-      "reviewMethod": "manual-three-prong",
-      "congressGovLink": "https://www.congress.gov/bill/119th-congress/senate-bill/3710",
-      "status": {
-        "stage": null,
-        "lastAction": "Read twice and referred to the Committee on Homeland Security and Governmental Affairs.",
-        "lastActionDate": "2026-01-28",
-        "hasCommitteeHearing": false,
-        "hasCommitteeMarkup": false,
-        "hasFloorVote": false,
-        "cosponsors": 1,
-        "committees": [
-          "Homeland Security and Governmental Affairs"
-        ],
-        "introducedDate": "2026-01-28"
-      },
-      "congress": 119,
-      "congressValidated": true,
-      "congressValidatedDate": "2026-11-11",
       "passage": {}
     },
     {

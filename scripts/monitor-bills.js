@@ -14,6 +14,7 @@ import { isProvision } from '../src/lib/measureStatus.js';
 import { fetchFullCosponsorList, nextStoreRecord, sponsorRecord, congressGovBillUrl } from './lib/statehood.js';
 import { redactKey } from './lib/congress-api.js';
 import { collectEvents, composePosts } from './lib/bluesky-posts.js';
+import { companionNumbers, pickLead, companionRecord, mergeCompanions, otherChamberActed, reorderNumbers } from './lib/companions.js';
 import { fetchSenateVote, reconcileSenateVote, parseActionTally, selectSenateVote, mergeSenateVote, checkLockedSenateVote, checkSupersededSenateVote } from './lib/senate-votes.js';
 
 // Every network call gets a deadline. On 2026-11-10 one Congress.gov request never
@@ -770,7 +771,11 @@ function reloadBillsData() {
 }
 
 // Update bills.json with the latest tracked status (stage, votes, cosponsors, hearing/markup/floor flags)
-function updateBillsJson(section, billId, passageInfo, status) {
+// `leadNumber`: for a House and Senate pair kept as one entry (scripts/lib/companions.js),
+// the number whose status this is. When it is not already first, it is moved to the front
+// in the same write as its status, so the entry never shows one bill's number over the
+// other's status.
+function updateBillsJson(section, billId, passageInfo, status, { leadNumber = null } = {}) {
   passageInfo = passageInfo || {};
 
   try {
@@ -846,6 +851,17 @@ function updateBillsJson(section, billId, passageInfo, status) {
     // manualOverride and returns above; that is convention, not protection, and nothing
     // requires the next one to be hand-flagged the same way.
     if (!bill.status) bill.status = {};
+    if (leadNumber) {
+      const reordered = reorderNumbers(bill.billNumbers, leadNumber);
+      if (reordered[0] !== bill.billNumbers[0]) {
+        console.log(`  ↔️  ${reordered[0]} now leads ${billId} (was ${bill.billNumbers[0]})`);
+        bill.billNumbers = reordered;
+        // A stored link to the old lead's page would now sit under the new lead's status;
+        // the card links each number on its own.
+        delete bill.congressGovLink;
+        updated = true;
+      }
+    }
     const currentRank = STAGE_RANK[bill.status.stage] || 0;
     const detectedRank = STAGE_RANK[passageInfo.stage] || 0;
 
@@ -991,6 +1007,42 @@ function updateBillsJson(section, billId, passageInfo, status) {
   } catch (error) {
     console.log(`  ❌ Error updating bills.json:`, error.message);
     return { updated: false, stageChanged: false };
+  }
+}
+
+// Store what the other numbers on a paired entry are doing (scripts/lib/companions.js).
+// Written apart from updateBillsJson so it also runs when the lead's own lookup failed.
+// Like that function it re-reads the file first and leaves hand-locked entries alone.
+function writeCompanions(section, billId, fresh) {
+  try {
+    reloadBillsData();
+    const bill = (billsData[section] || []).find(b => b.id === billId);
+    if (!bill) return;
+    const numbers = companionNumbers(bill);
+    if (numbers.length === 0) {
+      // Final, locked or no longer a pair: nothing is looked up separately any more.
+      if (!bill.companions) return;
+      delete bill.companions;
+    } else {
+      const merged = mergeCompanions({ numbers, fresh, stored: bill.companions, rank: STAGE_RANK });
+      let changed = JSON.stringify(merged) !== JSON.stringify(bill.companions || []);
+      if (changed) {
+        if (merged.length) bill.companions = merged;
+        else delete bill.companions;
+      }
+      // Each chamber has passed a version: set on positive evidence only, and cleared by
+      // updateBillsJson when the stage itself moves on (same rule as for one bill).
+      if (bill.status && !bill.status.bothChambersPassed && otherChamberActed(bill.status.stage, merged)) {
+        bill.status.bothChambersPassed = true;
+        changed = true;
+      }
+      if (!changed) return;
+    }
+    billsData.lastUpdated = new Date().toISOString().split('T')[0];
+    writeFileSync(billsPath, JSON.stringify(billsData, null, 2));
+    console.log(`  💾 Updated companions for ${billId}`);
+  } catch (error) {
+    console.log(`  ❌ Error updating companions for ${billId}:`, error.message);
   }
 }
 
@@ -1142,7 +1194,7 @@ async function monitorBills() {
   for (const section of entrySections) {
     for (const bill of billsData[section] || []) {
       i++;
-      const billNumber = bill.billNumbers[0]; // Primary bill number
+      let billNumber = bill.billNumbers[0]; // The lead: the entry's status is this bill's
       console.log(`[${i}/${entryTotal}] ${section}: checking ${billNumber}...`);
 
       // Skip bills with invalid/pending bill numbers
@@ -1154,7 +1206,7 @@ async function monitorBills() {
       if (!congress) continue;
 
       const isFlagship = section === 'supportBills' && bill.flagship === true;
-      const { status } = await lookup(billNumber, congress, section, { fullCosponsorList: isFlagship });
+      let { status } = await lookup(billNumber, congress, section, { fullCosponsorList: isFlagship });
       if (isFlagship) {
         // Recorded whether or not the lookup succeeded: a failure keeps the last complete
         // list and its checkedAt, and notes the failure beside it.
@@ -1166,6 +1218,50 @@ async function monitorBills() {
           now: new Date().toISOString()
         });
         statehoodTouched = true;
+      }
+
+      // A House and Senate pair kept as one entry: every number is looked up, and the
+      // entry follows whichever version has got furthest (scripts/lib/companions.js).
+      // H.R. 51 and S. 51 are separate flagship entries with their own stored lists.
+      const others = isFlagship ? [] : companionNumbers(bill).filter(n => parseBillNumber(n));
+      let leadNumber = null;
+      let companionsRead = null;
+      if (others.length > 0) {
+        const read = [];
+        for (const other of others) {
+          const result = await lookup(other, congress, section);
+          if (result.status) read.push(result.status);
+        }
+        leadNumber = pickLead({
+          rank: STAGE_RANK,
+          lead: { number: billNumber, stage: status?.passageInfo?.stage },
+          storedStage: bill.status?.stage,
+          others: read.map(s => ({ number: s.billNumber, stage: s.passageInfo?.stage })),
+        });
+        const fresh = read.filter(s => s.billNumber !== leadNumber).map(s => companionRecord(s));
+        if (leadNumber !== billNumber) {
+          // The old lead becomes a companion: as read this run, or as last stored.
+          const stored = bill.status || {};
+          fresh.push(status ? companionRecord(status) : {
+            billNumber,
+            stage: stored.stage || null,
+            lastAction: stored.lastAction || null,
+            lastActionDate: stored.lastActionDate || null,
+            cosponsors: Number.isInteger(stored.cosponsors) ? stored.cosponsors : null,
+          });
+          knownGaps.push({
+            billNumber: leadNumber,
+            section,
+            reason: `${leadNumber} has got further than ${billNumber}; the entry "${bill.title}" now follows ${leadNumber}`
+          });
+          status = read.find(s => s.billNumber === leadNumber);
+          billNumber = leadNumber;
+        }
+        if (!status) {
+          writeCompanions(section, bill.id, fresh);
+          continue;
+        }
+        companionsRead = fresh;
       }
       if (!status) continue;
 
@@ -1182,7 +1278,10 @@ async function monitorBills() {
 
       // Persist tracked status (stage, votes, cosponsors, hearing/markup/floor flags) for every bill,
       // not just ones that passed a chamber — cosponsor/committee movement matters on its own.
-      const updateResult = updateBillsJson(section, bill.id, status.passageInfo, status);
+      const updateResult = updateBillsJson(section, bill.id, status.passageInfo, status, { leadNumber });
+      // After the entry's own status is written, so "each chamber has passed a version"
+      // is judged against the stage just stored.
+      if (companionsRead) writeCompanions(section, bill.id, companionsRead);
       if (updateResult.senateNote) {
         // Entries can share a bill number (H.R. 1968 has three); report each note once.
         const list = updateResult.senateNote.kind === 'conflict' ? errors : knownGaps;

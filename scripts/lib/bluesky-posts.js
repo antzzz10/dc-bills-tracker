@@ -69,8 +69,8 @@ const isRollCall = vote => Number.isInteger(vote?.yeas) && Number.isInteger(vote
 
 // Measures (Congress + first bill number) carried by more than one entry anywhere in the
 // data. The monitor looks an entry up by its first number, so entries sharing one share
-// a reading. (A companion listed second, like S. 900's H.R. 1421, is its own measure and
-// own lookup; the same number in another Congress is a different measure.)
+// a reading. (A House and Senate pair is one entry, keyed by whichever number leads it:
+// scripts/lib/companions.js. The same number in another Congress is a different measure.)
 function sharedMeasures(billsData) {
   const seen = new Map();
   for (const section of ALL_SECTIONS) {

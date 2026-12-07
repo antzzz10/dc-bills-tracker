@@ -6,6 +6,7 @@ import Icon from './Icon'
 import { countUnits } from '../lib/measureCounts'
 import { stageLabel, isConstitutionalAmendment } from '../lib/measureStatus'
 import { getCongressGovUrl } from './congressLink'
+import PairStatus from './PairStatus'
 
 // Update this date to control which enacted bills appear in the "Enacted into law" section
 const ENACTED_SINCE = new Date('2025-01-20')
@@ -61,6 +62,7 @@ function BillCard({ bill }) {
 
           <h3 className="passed-bill-title">{bill.fullTitle || bill.title}</h3>
           <p className="passed-bill-description">{bill.description}</p>
+          <PairStatus bill={bill} className="passed-bill-description" />
           {/* A rider enacted in a funding law: its own checked outcome, since the bill
               number above is the bill it was proposed in, not the law it is in. */}
           {bill.outcome?.summary && (

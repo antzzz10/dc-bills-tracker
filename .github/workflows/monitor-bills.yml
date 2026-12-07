@@ -76,6 +76,10 @@ jobs:
       - name: Test headline count wording (offline)
         run: node scripts/test-progress-split.js
 
+      # House and Senate pairs kept as one entry: which number leads, and what is stored.
+      - name: Test House and Senate pairs (offline)
+        run: node scripts/test-companions.js
+
       - name: Test filtered links (offline)
         run: node scripts/test-url-filters.js
 

@@ -77,3 +77,21 @@ const STAGE_LABELS = {
 
 /** Short status tag for a card, or null for a pending entry. Words are Congress.gov's. */
 export const stageLabel = item => STAGE_LABELS[item?.status?.stage] || null
+
+/**
+ * For a House and Senate pair kept as one entry: which bill has done what, one line per
+ * number, the entry's own (first) number first. The card's status tag is the first
+ * number's, and without these lines "Passed Senate" beside "S. 900 / H.R. 1421" would
+ * read as both having passed. Empty for a single bill, and for a pair that is final,
+ * which the monitor no longer tracks apart (scripts/lib/companions.js).
+ */
+export function pairStatusLines(item) {
+  const companions = Array.isArray(item?.companions) ? item.companions.filter(c => c && c.billNumber) : []
+  const lead = (item?.billNumbers || [])[0]
+  if (!lead || companions.length === 0) return []
+  const text = stage => STAGE_LABELS[stage] || 'Has not passed either chamber'
+  return [
+    { billNumber: lead, text: text(item.status?.stage) },
+    ...companions.map(c => ({ billNumber: c.billNumber, text: text(c.stage) })),
+  ]
+}

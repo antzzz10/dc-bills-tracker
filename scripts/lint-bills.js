@@ -180,6 +180,55 @@ for (const [id, expected] of Object.entries(golden.labels)) {
   }
 }
 
+// 7c. A House and Senate pair is one entry (scripts/lib/companions.js). A number listed
+//     on two entries that are not the same measure by first number is the shape that
+//     stopped every update on 2026-12-03: "S. 900 / H.R. 1421" and a separate "H.R. 1421"
+//     were counted as one measure, were looked up apart, and came to disagree.
+{
+  const firstByNumber = new Map();
+  for (const list of ['bills', 'routineBills', 'supportBills', 'statehoodBarriers']) {
+    for (const item of data[list] || []) {
+      if (isRider(item) || isProvision(item)) continue;
+      const first = measureKey(item);
+      for (const number of item.billNumbers || []) {
+        const key = `${item.congress}:${String(number).replace(/\s+/g, '').toUpperCase()}`;
+        const seen = firstByNumber.get(key);
+        if (seen && seen.first !== first) {
+          errors.push(`${item.id} and ${seen.id} both list ${number} but are separate entries (${first} and ${seen.first}): keep a House and Senate pair as one entry`);
+        } else if (!seen) {
+          firstByNumber.set(key, { first, id: item.id });
+        }
+      }
+    }
+  }
+}
+
+// 7d. `companions` is written by the monitor for the other numbers of a pair. Each record
+//     must name a number the entry lists after its first, once, with a known stage.
+{
+  const STAGES = new Set([null, 'passed-house', 'passed-senate', 'passed-both', 'enacted', 'agreed-house', 'agreed-senate', 'agreed-both', 'sent-to-states']);
+  const squash = n => String(n).replace(/\s+/g, '').toUpperCase();
+  for (const [section, items] of sections) {
+    for (const item of items) {
+      if (item.companions === undefined) continue;
+      const label = `${section}/${item.id}`;
+      if (!Array.isArray(item.companions) || item.companions.length === 0) {
+        errors.push(`${label}: companions must be a non-empty list or absent`);
+        continue;
+      }
+      const others = new Set((item.billNumbers || []).slice(1).map(squash));
+      const named = new Set();
+      for (const record of item.companions) {
+        const key = squash(record?.billNumber ?? '');
+        if (!others.has(key)) errors.push(`${label}: companions names ${record?.billNumber}, which is not one of the entry's other numbers`);
+        if (named.has(key)) errors.push(`${label}: companions lists ${record?.billNumber} twice`);
+        named.add(key);
+        if (!STAGES.has(record?.stage ?? null)) errors.push(`${label}: companions has unknown stage ${JSON.stringify(record?.stage)} for ${record?.billNumber}`);
+      }
+    }
+  }
+}
+
 // 8. Vote records must be internally possible.
 //    A wrong vote total is the most falsifiable thing on the site — anyone can click
 //    through to Congress.gov — so these are errors, not warnings. This fires on the exact
