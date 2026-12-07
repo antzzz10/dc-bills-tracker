@@ -4,7 +4,7 @@
 // Run: node scripts/test-bill-source.js
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseBillStatus, createBillSource, olderThanStored, billStatusUrl, GOVINFO, CONGRESS_GOV } from './lib/bill-source.js';
+import { parseBillStatus, createBillSource, guardBulkStatus, billStatusUrl, GOVINFO, CONGRESS_GOV } from './lib/bill-source.js';
 
 let checks = 0;
 const eq = (actual, expected, label) => { assert.deepEqual(actual, expected, label); checks += 1; };
@@ -55,21 +55,86 @@ throws(() => parseBillStatus(without(/<title>[^<]*<\/title>(\s*<titles>)/, '$1')
 const at = xml.lastIndexOf('<latestAction>');
 const ahead = xml.slice(0, at) + xml.slice(at).replace('<actionDate>2026-12-03</actionDate>', '<actionDate>2026-12-09</actionDate>');
 throws(() => parseBillStatus(ahead, { congress: 119, billType: 's', number: 900 }), /latest action is not in the action list/, 'action list behind the record');
-// A file cut off part-way, or with its nesting broken, fails cleanly.
-throws(() => parseBillStatus(xml.slice(0, 5000), { congress: 119, billType: 's', number: 900 }), /malformed XML|no latest action|no actions|no title|no introduction date/, 'cut off');
-throws(() => parseBillStatus(xml.replace(/<item>\s*<actionDate>2026-12-03<\/actionDate>[\s\S]*?<\/item>/g, ''), { congress: 119, billType: 's', number: 900 }), /malformed XML|latest action is not in the action list/, 'broken nesting');
+// ...or names the latest action in other words, or holds an action dated after it.
+const reworded = xml.slice(0, at) + xml.slice(at).replace(/<text>Passed Senate without amendment[^<]*<\/text>/, '<text>Something else.</text>');
+throws(() => parseBillStatus(reworded, { congress: 119, billType: 's', number: 900 }), /latest action is not in the action list/, 'latest action in other words');
+const behind = xml.slice(0, at) + xml.slice(at).replace('<actionDate>2026-12-03</actionDate>', '<actionDate>2025-03-06</actionDate>').replace(/<text>Passed Senate without amendment[^<]*<\/text>/, '<text>Introduced in Senate</text>');
+throws(() => parseBillStatus(behind, { congress: 119, billType: 's', number: 900 }), /an action is dated after the latest action/, 'record behind its own list');
+// A file cut off anywhere fails: at every tenth of its length, and just before its end.
+for (let i = 1; i < 10; i++) {
+  throws(() => parseBillStatus(xml.slice(0, Math.floor(xml.length * i / 10)), { congress: 119, billType: 's', number: 900 }), /file is cut off|not a bill-status file/, `cut at ${i}/10`);
+}
+throws(() => parseBillStatus(xml.slice(0, xml.lastIndexOf('</bill>')), { congress: 119, billType: 's', number: 900 }), /file is cut off/, 'cut before </bill>');
+throws(() => parseBillStatus(xml.slice(0, xml.lastIndexOf('</bill>')) + '</billStatus>', { congress: 119, billType: 's', number: 900 }), /malformed XML/, 'closing tag pasted on a cut file');
+// Broken nesting inside an otherwise whole file.
+throws(() => parseBillStatus(xml.replace(/<item>\s*<actionDate>2026-12-03<\/actionDate>[\s\S]*?<\/item>/g, ''), { congress: 119, billType: 's', number: 900 }), /malformed XML/, 'broken nesting');
+throws(() => parseBillStatus(xml.replace('</cosponsors>', ''), { congress: 119, billType: 's', number: 900 }), /malformed XML/, 'an unclosed cosponsor block is not "no cosponsors"');
+// Text with an entity is decoded, as the API returns it.
+const amp = xml.replace(/Read twice and referred to the Committee on Homeland Security and Governmental Affairs\./g, 'Referred to Homeland Security &amp; Governmental Affairs.');
+eq(parseBillStatus(amp, { congress: 119, billType: 's', number: 900 }).actions.some(a => a.text === 'Referred to Homeland Security & Governmental Affairs.'), true, 'entities decoded');
 // A withdrawn cosponsor is left out of the count, as in the API.
 const withdrawn = xml.replace('<sponsorshipDate>', '<sponsorshipWithdrawnDate>2025-06-01</sponsorshipWithdrawnDate><sponsorshipDate>');
 eq(parseBillStatus(withdrawn, { congress: 119, billType: 's', number: 900 }).bill.cosponsors.count, 6, 'withdrawn left out');
 
-// ---- A bulk record older than what is stored -----------------------------------------
-eq(olderThanStored({ source: GOVINFO, latestActionDate: '2026-12-01' }, { lastActionDate: '2026-12-03' }), true, 'older');
-eq(olderThanStored({ source: GOVINFO, latestActionDate: '2026-12-03' }, { lastActionDate: '2026-12-03' }), false, 'same day');
-eq(olderThanStored({ source: GOVINFO, latestActionDate: '2026-12-04' }, { lastActionDate: '2026-12-03' }), false, 'newer');
-eq(olderThanStored({ source: CONGRESS_GOV, latestActionDate: '2026-12-01' }, { lastActionDate: '2026-12-03' }), false, 'the API is taken as it is');
-eq(olderThanStored({ source: GOVINFO, latestActionDate: '2026-12-01' }, {}), false, 'nothing stored');
-eq(olderThanStored({ source: GOVINFO, latestActionDate: null }, { lastActionDate: '2026-12-03' }), false, 'no date read');
-eq(olderThanStored(null, { lastActionDate: '2026-12-03' }), false, 'no status');
+// ---- Nothing from a bulk file may show less than is stored ---------------------------
+const RANK = { 'passed-house': 1, 'passed-senate': 1, 'passed-both': 2, enacted: 3 };
+const stored = { stage: 'passed-house', lastAction: 'Received in the Senate.', lastActionDate: '2026-12-03', cosponsors: 20, hasFloorVote: true, hasCommitteeHearing: true, hasCommitteeMarkup: false };
+const bulkStatus = (extra = {}) => ({
+  source: GOVINFO, actionsSource: GOVINFO, billNumber: 'H.R. 1', latestAction: 'Received in the Senate.', latestActionDate: '2026-12-03',
+  cosponsorsCount: 20, hasFloorVote: true, hasCommitteeHearing: true, hasCommitteeMarkup: false, passageInfo: { stage: 'passed-house' }, ...extra,
+});
+eq(guardBulkStatus(bulkStatus(), stored, RANK).held, [], 'an equal record holds nothing');
+// Codex's cases: a count or a flag can fall behind while the latest action date is unchanged.
+{
+  const g = guardBulkStatus(bulkStatus({ cosponsorsCount: 18 }), stored, RANK);
+  eq([g.status.cosponsorsCount, g.held], [20, ['cosponsors']], 'a lower count is not written');
+}
+{
+  const g = guardBulkStatus(bulkStatus({ hasFloorVote: false, hasCommitteeHearing: false }), stored, RANK);
+  eq([g.status.hasFloorVote, g.status.hasCommitteeHearing, g.status.hasCommitteeMarkup, g.held], [true, true, false, ['hasFloorVote', 'hasCommitteeHearing']], 'a flag already true stays true');
+}
+{
+  const g = guardBulkStatus(bulkStatus({ latestAction: 'Referred to committee.', latestActionDate: '2026-11-20' }), stored, RANK);
+  eq([g.status.latestAction, g.status.latestActionDate, g.held], ['Received in the Senate.', '2026-12-03', ['latest action']], 'an earlier latest action is not written');
+}
+{
+  const g = guardBulkStatus(bulkStatus({ latestAction: 'Passed House.' }), stored, RANK);
+  eq([g.status.latestAction, g.held], ['Received in the Senate.', ['latest action']], 'nor different words on the same date');
+}
+{
+  const g = guardBulkStatus(bulkStatus({ passageInfo: { stage: 'passed-senate', hasPassedSenate: true } }), stored, RANK);
+  eq([g.status.passageInfo.stage, g.status.passageInfo.hasPassedSenate, g.held], ['passed-house', true, ['stage']], 'a stage of the same rank is not swapped');
+}
+// Forward movement is written.
+{
+  const fresh = bulkStatus({ cosponsorsCount: 25, hasCommitteeMarkup: true, latestAction: 'Became Public Law.', latestActionDate: '2026-12-05', passageInfo: { stage: 'enacted' } });
+  const g = guardBulkStatus(fresh, stored, RANK);
+  eq([g.status.cosponsorsCount, g.status.hasCommitteeMarkup, g.status.latestActionDate, g.status.passageInfo.stage, g.held], [25, true, '2026-12-05', 'enacted', []], 'newer values pass');
+}
+// A lower-ranked stage is left for the monitor's own guard, which keeps the stored one.
+eq(guardBulkStatus(bulkStatus({ passageInfo: { stage: null } }), stored, RANK).held, [], 'no stage read');
+// The caller's object may be shared by several entries: it is never changed.
+{
+  const original = bulkStatus({ cosponsorsCount: 18 });
+  guardBulkStatus(original, stored, RANK);
+  eq(original.cosponsorsCount, 18, 'a copy is returned');
+}
+// The bill from the API with only its actions from the bulk file: the bill's own fields
+// are the API's and are taken as they are; the action-derived ones are still held.
+{
+  const mixed = bulkStatus({ source: CONGRESS_GOV, actionsSource: GOVINFO, cosponsorsCount: 18, hasFloorVote: false });
+  const g = guardBulkStatus(mixed, stored, RANK);
+  eq([g.status.cosponsorsCount, g.status.hasFloorVote, g.held], [18, true, ['hasFloorVote']], 'mixed record');
+}
+// A status from the API alone is returned untouched, lower or not.
+{
+  const api = bulkStatus({ source: CONGRESS_GOV, actionsSource: CONGRESS_GOV, cosponsorsCount: 18, hasFloorVote: false });
+  const g = guardBulkStatus(api, stored, RANK);
+  eq([g.status === api, g.held], [true, []], 'API as it is');
+}
+eq(guardBulkStatus(null, stored, RANK), { status: null, held: [] }, 'no status');
+eq(guardBulkStatus(bulkStatus({ cosponsorsCount: 18 }), {}, RANK).held, [], 'nothing stored, nothing to hold');
+eq(guardBulkStatus(bulkStatus({ cosponsorsCount: null }), stored, RANK).status.cosponsorsCount, null, 'an unknown count stays unknown');
 
 // ---- Choosing the source --------------------------------------------------------------
 const ok = body => ({ ok: true, status: 200, json: async () => body, text: async () => body });
@@ -107,12 +172,22 @@ const apiUp = url => ok(url.includes('/actions') ? apiActions : apiBill);
   eq([r.source, r.bill.latestAction.actionDate, r.actions.length], [GOVINFO, '2026-12-03', 6], 'fallback');
   eq(s.calls, ['api:bill', 'bulk'], 'one API attempt, then GovInfo');
 }
-// The API returns the bill and stalls on the actions: both parts come from GovInfo, so a
-// newer bill is never paired with an older action list.
+// The API returns the bill and stalls on the actions. The API's bill is the newer record
+// and is kept; the bulk action list is used beside it only when it reaches the same
+// latest action in the same words.
 {
-  const s = source({ api: url => (url.includes('/actions') ? stall() : ok(apiBill)), bulk: bulkS900 });
+  const same = { bill: { title: 'From the API', latestAction: { actionDate: s900.bill.latestAction.actionDate, text: s900.bill.latestAction.text }, cosponsors: { count: 9 } } };
+  const s = source({ api: url => (url.includes('/actions') ? stall() : ok(same)), bulk: bulkS900 });
   const r = await s.load(119, 's', 900);
-  eq([r.source, r.bill.title, r.actions.length], [GOVINFO, 'Make American Flags in America Act of 2025', 6], 'one source for the whole record');
+  eq([r.source, r.actionsSource, r.bill.title, r.bill.cosponsors.count, r.actions.length], [CONGRESS_GOV, GOVINFO, 'From the API', 9, 6], 'API bill, bulk actions');
+}
+{
+  // The API's bill is ahead of the bulk file: the bulk list would give an older stage.
+  const ahead = { bill: { title: 'From the API', latestAction: { actionDate: '2026-12-05', text: 'Held at the desk.' } } };
+  const s = source({ api: url => (url.includes('/actions') ? stall() : ok(ahead)), bulk: bulkS900 });
+  const r = await s.load(119, 's', 900);
+  eq([r.source, r.bill.title, r.actions], [CONGRESS_GOV, 'From the API', null], 'a bulk list that stops short is not used');
+  eq(/GovInfo's file does not reach the bill's latest action/.test(r.actionsError), true, 'and the reason is given');
 }
 // ...and when GovInfo fails too, the API's bill is kept and the actions are the missing part.
 {
@@ -121,7 +196,7 @@ const apiUp = url => ok(url.includes('/actions') ? apiActions : apiBill);
   eq([r.source, r.bill.title, r.actions], [CONGRESS_GOV, 'From the API', null], 'bill kept, actions missing');
   eq(/HTTP 503; GovInfo: HTTP 500/.test(r.actionsError), true, 'both causes named');
 }
-// After three API requests in a row with no answer, the API is left alone.
+// When three of the last six API requests got no answer, the API is left alone.
 {
   const s = source({ api: stall, bulk: bulkS900 });
   for (let i = 0; i < 5; i++) await s.load(119, 's', 900);
@@ -130,13 +205,40 @@ const apiUp = url => ok(url.includes('/actions') ? apiActions : apiBill);
   eq(s.apiDown(), true, 'marked down');
   eq(s.counts, { api: 0, bulk: 5, apiFailures: 3 }, 'counts');
 }
-// An answer in between resets the count: two stalls, a success, two stalls is not "down".
+// The 2026-12-06 pattern: every bill request answers (cached) and every actions request
+// stalls. A count that each success reset would never trip; this does, on the third bill.
+{
+  const s = source({ api: url => (url.includes('/actions') ? stall() : ok(apiBill)), bulk: bulkS900 });
+  for (let i = 0; i < 10; i++) await s.load(119, 's', 900);
+  eq(s.apiDown(), true, 'an actions-only outage is an outage');
+  eq(s.calls.filter(c => c === 'api:actions').length, 3, 'three stalled actions requests, not ten');
+}
+// Failures spread thin do not trip it: one request in four unanswered.
 {
   let n = 0;
-  const api = url => { n += 1; return [1, 2, 5, 6].includes(n) ? stall() : apiUp(url); };
+  const api = url => { n += 1; return n % 4 === 0 ? stall() : apiUp(url); };
   const s = source({ api, bulk: bulkS900 });
-  for (let i = 0; i < 4; i++) await s.load(119, 's', 900);
-  eq(s.apiDown(), false, 'not down');
+  for (let i = 0; i < 12; i++) await s.load(119, 's', 900);
+  eq(s.apiDown(), false, 'an occasional miss is not an outage');
+}
+// Once down, the API is tried again every twentieth lookup, and one answer brings it back.
+{
+  let up = false;
+  const s = source({ api: url => (up ? apiUp(url) : stall()), bulk: bulkS900 });
+  for (let i = 0; i < 3; i++) await s.load(119, 's', 900);
+  eq(s.apiDown(), true, 'down');
+  const before = s.calls.filter(c => c.startsWith('api')).length;
+  for (let i = 0; i < 19; i++) await s.load(119, 's', 900);
+  eq(s.calls.filter(c => c.startsWith('api')).length, before, 'left alone for nineteen lookups');
+  await s.load(119, 's', 900);
+  eq(s.calls.filter(c => c.startsWith('api')).length, before + 1, 'one probe on the twentieth');
+  eq(s.apiDown(), true, 'still down after a probe with no answer');
+  up = true;
+  for (let i = 0; i < 19; i++) await s.load(119, 's', 900);
+  const r = await s.load(119, 's', 900);
+  eq([s.apiDown(), r.source], [false, CONGRESS_GOV], 'an answered probe brings the API back for that lookup');
+  const next = await s.load(119, 's', 900);
+  eq(next.source, CONGRESS_GOV, 'and for the ones after');
 }
 // A 404 from the API is an answer: the number is wrong, GovInfo is not asked, and it does
 // not count towards leaving the API alone.
@@ -170,10 +272,17 @@ for (const status of [500, 502, 429]) {
   await assert.rejects(s.load(119, 's', 901), /file is for 119\/s\/900, expected 119\/s\/901/);
   checks += 1;
 }
-// The key never appears in an error.
+// The key never appears in a log line or an error, even when the failure names the URL.
 {
-  const s = source({ api: stall, bulk: () => http(500) });
-  await s.load(119, 's', 900).catch(error => { eq(/KEY/.test(error.message), false, 'no key in the message'); });
+  const lines = [];
+  const leaky = url => { throw new Error(`request to ${url} failed`); };
+  const s = createBillSource({ fetch: async url => (url.startsWith('https://www.govinfo.gov/') ? http(500) : leaky(url)), apiBase: 'https://api.congress.gov/v3', apiKey: 'SECRETKEY', log: line => lines.push(line) });
+  const error = await s.load(119, 's', 900).catch(e => e);
+  eq(/SECRETKEY/.test(error.message) || lines.some(l => /SECRETKEY/.test(l)), false, 'no key in errors or logs');
+  eq(lines.some(l => /api_key=REDACTED/.test(l)), true, 'the URL is logged with the key removed');
+  const t = createBillSource({ fetch: async url => (url.startsWith('https://www.govinfo.gov/') ? http(500) : url.includes('/actions') ? leaky(url) : ok(apiBill)), apiBase: 'https://api.congress.gov/v3', apiKey: 'SECRETKEY', log: line => lines.push(line) });
+  const r = await t.load(119, 's', 900);
+  eq(/SECRETKEY/.test(r.actionsError) || lines.some(l => /SECRETKEY/.test(l)), false, 'no key in the missing-part reason');
 }
 
 console.log(`✅ ${checks} bill-source checks passed`);

@@ -27,15 +27,28 @@ They are built from the same Library of Congress record, need no key, and answer
 about a second or less when tested. For S. 900 the file and the API agreed on every field
 the check reads: title, dates, latest action, cosponsor count and all six actions.
 
-- The API gets 10 seconds per request. With no answer, the bill's whole record is read
-  from the bulk file, never half from each.
-- After three API requests in a row with no answer, the API is left alone for the rest
-  of the run.
+- The API gets 10 seconds per request. With no answer for the bill, the whole record is
+  read from the bulk file. When the bill arrived and only its actions did not, the API's
+  bill is kept, and the bulk action list is used beside it only if it reaches the same
+  latest action in the same words.
+- When three of the last six API requests got no answer, the API is left alone. It is
+  tried again every twentieth lookup, and one answer brings it back. (Counting failures
+  in a row was not enough: cached bill requests answered at once while every actions
+  request stalled.)
 - A 404 from the API is an answer (a wrong number), and the bulk files are not asked.
-- A bulk file whose latest action is older than the stored one is not written: the bulk
-  copy is published in batches and can be some hours behind.
-- A file for another bill, a cut-off file, or one with no actions fails the lookup.
-- The email says how many records came from the bulk files.
+- Nothing read from a bulk file may show less than an earlier run stored from the API:
+  a cosponsor count is not lowered, a hearing, markup or floor flag is not cleared, the
+  latest action is not replaced by an earlier one, and a stage is not swapped for
+  another of the same rank. The bulk copy is published in batches and can be behind.
+- A file must be whole and well formed, be for the bill asked for, and hold its own
+  latest action in its action list with nothing dated after it. Otherwise the lookup
+  fails.
+- A bulk file does not count as confirming a bill number on Congress.gov.
+- The email says how many records came from the bulk files and which values were held.
+
+Checked on 2026-12-06 against all 138 bill numbers the tracker follows: every bulk file
+was read, none was behind the stored record, and the cosponsor counts matched the stored
+ones except for one hand-locked entry.
 
 Rules and tests: `scripts/lib/bill-source.js`, `scripts/test-bill-source.js`.
 

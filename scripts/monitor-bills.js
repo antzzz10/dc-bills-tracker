@@ -14,7 +14,7 @@ import { isProvision } from '../src/lib/measureStatus.js';
 import { fetchFullCosponsorList, nextStoreRecord, sponsorRecord, congressGovBillUrl } from './lib/statehood.js';
 import { redactKey } from './lib/congress-api.js';
 import { collectEvents, composePosts } from './lib/bluesky-posts.js';
-import { createBillSource, olderThanStored, GOVINFO } from './lib/bill-source.js';
+import { createBillSource, guardBulkStatus, GOVINFO } from './lib/bill-source.js';
 import { fetchSenateVote, reconcileSenateVote, parseActionTally, selectSenateVote, mergeSenateVote, checkLockedSenateVote, checkSupersededSenateVote } from './lib/senate-votes.js';
 
 // Every network call gets a deadline. On 2026-11-10 one Congress.gov request never
@@ -654,7 +654,10 @@ async function fetchBillStatus(billNumber, congress, { fullCosponsorList = false
       committees,
       introducedDate: bill.introducedDate || null,
       // Which source the record came from: 'congress.gov', or 'govinfo' for the bulk file.
+      // `actionsSource` is 'govinfo' when the bill came from the API and only its action
+      // list from the bulk file.
       source: record.source,
+      actionsSource: record.actionsSource || record.source,
       // Passage information
       passageInfo,
       // Flagship entries only: the full-list fetch and the bill facts the page publishes.
@@ -812,7 +815,8 @@ function updateBillsJson(section, billId, passageInfo, status) {
     // Below the return it produced exactly the false warning it was meant to remove:
     // H.J.Res.142 carries manualOverride, so it was fetched cleanly every night and still
     // reported as "never confirmed on Congress.gov".
-    if (status && !bill.congressValidated) {
+    // Only when Congress.gov itself answered for the bill: a bulk file is a copy.
+    if (status && !bill.congressValidated && status.source !== GOVINFO) {
       bill.congressValidated = true;
       bill.congressValidatedDate = new Date().toISOString().split('T')[0];
       updated = true;
@@ -1080,7 +1084,7 @@ async function monitorBills() {
   // Things a reader of the email should know that aren't failed lookups: today, a Senate
   // vote shown with totals but no party rows because senate.gov refused this run.
   const knownGaps = [];
-  // Entries whose bulk file was older than the stored record, so nothing was written.
+  // Entries where a bulk file showed less than the stored record, and which fields were held.
   const staleBulk = [];
   const passedBills = [];
   // Cosponsor counts read from Congress.gov this run, by entry id: what the Bluesky post
@@ -1166,7 +1170,7 @@ async function monitorBills() {
       if (!congress) continue;
 
       const isFlagship = section === 'supportBills' && bill.flagship === true;
-      const { status } = await lookup(billNumber, congress, section, { fullCosponsorList: isFlagship });
+      let { status } = await lookup(billNumber, congress, section, { fullCosponsorList: isFlagship });
       if (isFlagship) {
         // Recorded whether or not the lookup succeeded: a failure keeps the last complete
         // list and its checkedAt, and notes the failure beside it.
@@ -1182,13 +1186,14 @@ async function monitorBills() {
       if (!status) continue;
 
       const stored = bill.status || {};
-      // A bulk file that has not caught up with what an earlier run read from the API:
-      // nothing is written, so the entry never moves back. Not an error, and not a
-      // check of this entry either.
-      if (olderThanStored(status, stored)) {
-        console.log(`  ⏸️  Kept the stored record: GovInfo's file ends ${status.latestActionDate}, stored ends ${stored.lastActionDate}`);
-        staleBulk.push(billNumber);
-        continue;
+      // A record read from a bulk file may not show less than an earlier run stored from
+      // the API: such fields are held at the stored value (scripts/lib/bill-source.js).
+      // The entry is still written and recorded, so history has no gap for it.
+      const guarded = guardBulkStatus(status, stored, STAGE_RANK);
+      status = guarded.status;
+      if (guarded.held.length > 0) {
+        console.log(`  ⏸️  GovInfo's file shows less than is stored; kept the stored ${guarded.held.join(', ')}`);
+        staleBulk.push(`${billNumber} (${guarded.held.join(', ')})`);
       }
 
       // Rank on the last known value of anything that didn't arrive this run; a missing
@@ -1274,7 +1279,8 @@ async function monitorBills() {
     const { status } = await lookup(billNumber, congress, 'riders');
     if (!status) continue;
 
-    stampValidation('riders', riders.map(r => r.id));
+    // Only when Congress.gov itself answered: a bulk file is a copy.
+    if (status.source !== GOVINFO) stampValidation('riders', riders.map(r => r.id));
     // A spending bill has no stored status of its own, so its last known values come from
     // the previous run's history. Without this, a failed actions request ranks it low for
     // a day and the recovery reads as "priority escalated".
@@ -1339,7 +1345,7 @@ async function monitorBills() {
     knownGaps.push({
       billNumber: 'Source',
       section: 'bills',
-      reason: `GovInfo's file was older than the stored record for ${staleBulk.join(', ')}; the stored record was kept`
+      reason: `GovInfo's file showed less than is stored for ${staleBulk.join('; ')}; those stored values were kept`
     });
   }
   generateReport(changes, errors, passedBills, { attempted, checkedBySection, freshCosponsors, looked, knownGaps });
