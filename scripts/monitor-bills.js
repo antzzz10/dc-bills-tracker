@@ -14,6 +14,7 @@ import { isProvision } from '../src/lib/measureStatus.js';
 import { fetchFullCosponsorList, nextStoreRecord, sponsorRecord, congressGovBillUrl } from './lib/statehood.js';
 import { redactKey } from './lib/congress-api.js';
 import { collectEvents, composePosts } from './lib/bluesky-posts.js';
+import { createBillSource, olderThanStored, GOVINFO } from './lib/bill-source.js';
 import { fetchSenateVote, reconcileSenateVote, parseActionTally, selectSenateVote, mergeSenateVote, checkLockedSenateVote, checkSupersededSenateVote } from './lib/senate-votes.js';
 
 // Every network call gets a deadline. On 2026-11-10 one Congress.gov request never
@@ -34,6 +35,11 @@ const __dirname = dirname(__filename);
 const CONGRESS_API_KEY = process.env.CONGRESS_API_KEY;
 const CONGRESS_NUMBER = CURRENT_CONGRESS;
 const API_BASE_URL = 'https://api.congress.gov/v3';
+
+// Bill records come from the Congress.gov API, or from GovInfo's bulk bill-status files
+// when the API does not answer (scripts/lib/bill-source.js). Created after the key is
+// read, below.
+let billSource = null;
 
 // How far along a bill is. Used only to stop the nightly sweep from moving a bill
 // backwards: an enacted bill still has its House and Senate passage actions in the
@@ -175,6 +181,12 @@ async function fetchRollCallVote(chamber, year, rollCallNumber, expected) {
     }
 
     // House votes: Congress.gov's house-vote endpoint (2025 API format).
+    // Only the API has it. When the API is not answering, the vote is a part that did not
+    // arrive (the stored tally is kept), not a 30-second wait per passed bill.
+    if (billSource?.apiDown()) {
+      console.log(`  ⚠️  House roll call ${rollCallNumber} not fetched: Congress.gov is not answering`);
+      return VOTE_FETCH_FAILED;
+    }
     const chamberEndpoint = 'house-vote';
     const voteUrl = `${API_BASE_URL}/${chamberEndpoint}/${CONGRESS_NUMBER}/${session}/${rollCallNumber}?api_key=${CONGRESS_API_KEY}`;
     const response = await fetch(voteUrl);
@@ -507,26 +519,15 @@ async function fetchBillStatus(billNumber, congress, { fullCosponsorList = false
   }
 
   const { billType, number, chamber } = parsed;
-  const billUrl = `${API_BASE_URL}/bill/${congress}/${billType}/${number}?api_key=${CONGRESS_API_KEY}`;
-  // limit=250: the API defaults to 20 actions per page, and the busiest tracked measure
-  // already has 53. A truncated list can hide a passage action.
-  const actionsUrl = `${API_BASE_URL}/bill/${congress}/${billType}/${number}/actions?api_key=${CONGRESS_API_KEY}&limit=250`;
 
   try {
-    // Fetch basic bill info
-    const response = await fetch(billUrl);
-    if (!response.ok) {
-      // Every failure mode throws with its HTTP status attached. A 404 usually means a
-      // bad bill number, but a *fleet* of 404s means the API is misbehaving — and the two
-      // are only distinguishable after the fact if the status is recorded per bill.
-      if (response.status === 404) {
-        throw new Error(`HTTP 404 — not found in the ${congress}th Congress`);
-      }
-      throw new Error(`HTTP ${response.status}`);
-    }
-
-    const data = await response.json();
-    const bill = data.bill;
+    // The bill and its actions, from Congress.gov or, when it does not answer, from
+    // GovInfo's bulk file. Every failure throws with its cause attached: a 404 usually
+    // means a bad bill number, but a *fleet* of them means a source is misbehaving, and
+    // the two are only distinguishable after the fact if the cause is recorded per bill.
+    const record = await billSource.load(congress, billType, number);
+    const bill = record.bill;
+    if (record.source === GOVINFO) console.log(`  ↪️  Read from GovInfo's bulk file (record updated ${record.updateDate || 'date unknown'})`);
 
     // Fetch detailed actions
     let actions = [];
@@ -542,12 +543,10 @@ async function fetchBillStatus(billNumber, congress, { fullCosponsorList = false
     const missingParts = [];
 
     try {
-      const actionsResponse = await fetch(actionsUrl);
-      if (!actionsResponse.ok) {
-        missingParts.push(`actions (HTTP ${actionsResponse.status})`);
+      if (record.actions === null) {
+        missingParts.push(`actions (${record.actionsError})`);
       } else {
-        const actionsData = await actionsResponse.json();
-        actions = actionsData.actions || [];
+        actions = record.actions;
 
         // Detect passage and fetch vote data
         passageInfo = await detectPassage(actions, chamber, { billType, number, title: bill.title });
@@ -582,10 +581,15 @@ async function fetchBillStatus(billNumber, congress, { fullCosponsorList = false
     let cosponsorsCount = 0;
     let flagship = null;
     if (fullCosponsorList) {
-      const fetchResult = await fetchFullCosponsorList({
-        apiBase: API_BASE_URL, congress, billType, number, apiKey: CONGRESS_API_KEY,
-        fetchOptions: { timeoutMs: REQUEST_TIMEOUT_MS }
-      });
+      // The full list exists only on the API. When the API is not answering, the list is
+      // not refreshed: the stored one stays, with the date it was last complete, and the
+      // run does not spend minutes on retries that will not succeed.
+      const fetchResult = record.source === GOVINFO || billSource.apiDown()
+        ? { complete: false, reason: 'Congress.gov is not answering; the list was not refreshed' }
+        : await fetchFullCosponsorList({
+          apiBase: API_BASE_URL, congress, billType, number, apiKey: CONGRESS_API_KEY,
+          fetchOptions: { timeoutMs: REQUEST_TIMEOUT_MS }
+        });
       // The bill record and the list are two requests; they must report the same count.
       if (fetchResult.complete && Number.isInteger(bill.cosponsors?.count) && bill.cosponsors.count !== fetchResult.count) {
         fetchResult.complete = false;
@@ -649,6 +653,8 @@ async function fetchBillStatus(billNumber, congress, { fullCosponsorList = false
       missingParts,
       committees,
       introducedDate: bill.introducedDate || null,
+      // Which source the record came from: 'congress.gov', or 'govinfo' for the bulk file.
+      source: record.source,
       // Passage information
       passageInfo,
       // Flagship entries only: the full-list fetch and the bill facts the page publishes.
@@ -1065,11 +1071,17 @@ async function monitorBills() {
     process.exit(1);
   }
 
+  billSource = createBillSource({
+    fetch, apiBase: API_BASE_URL, apiKey: CONGRESS_API_KEY, log: message => console.log(message)
+  });
+
   const changes = [];
   const errors = [];
   // Things a reader of the email should know that aren't failed lookups: today, a Senate
   // vote shown with totals but no party rows because senate.gov refused this run.
   const knownGaps = [];
+  // Entries whose bulk file was older than the stored record, so nothing was written.
+  const staleBulk = [];
   const passedBills = [];
   // Cosponsor counts read from Congress.gov this run, by entry id: what the Bluesky post
   // builder may call a change. An entry whose count didn't arrive is absent.
@@ -1169,9 +1181,18 @@ async function monitorBills() {
       }
       if (!status) continue;
 
+      const stored = bill.status || {};
+      // A bulk file that has not caught up with what an earlier run read from the API:
+      // nothing is written, so the entry never moves back. Not an error, and not a
+      // check of this entry either.
+      if (olderThanStored(status, stored)) {
+        console.log(`  ⏸️  Kept the stored record: GovInfo's file ends ${status.latestActionDate}, stored ends ${stored.lastActionDate}`);
+        staleBulk.push(billNumber);
+        continue;
+      }
+
       // Rank on the last known value of anything that didn't arrive this run; a missing
       // cosponsor count read as 0 would drop the priority today and "escalate" it tomorrow.
-      const stored = bill.status || {};
       const priorityInfo = calculatePriority({
         ...status,
         hasFloorVote: status.hasFloorVote ?? stored.hasFloorVote ?? false,
@@ -1306,6 +1327,21 @@ async function monitorBills() {
   }
 
   // Generate report
+  // Say in the email which source the run used, whenever it was not the API alone.
+  if (billSource.counts.bulk > 0) {
+    knownGaps.push({
+      billNumber: 'Source',
+      section: 'bills',
+      reason: `Congress.gov did not answer for ${billSource.counts.bulk} of ${billSource.counts.bulk + billSource.counts.api} bill records; those were read from GovInfo's bulk bill-status files, which can be some hours behind`
+    });
+  }
+  if (staleBulk.length > 0) {
+    knownGaps.push({
+      billNumber: 'Source',
+      section: 'bills',
+      reason: `GovInfo's file was older than the stored record for ${staleBulk.join(', ')}; the stored record was kept`
+    });
+  }
   generateReport(changes, errors, passedBills, { attempted, checkedBySection, freshCosponsors, looked, knownGaps });
 }
 

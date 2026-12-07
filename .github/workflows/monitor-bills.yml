@@ -76,6 +76,11 @@ jobs:
       - name: Test headline count wording (offline)
         run: node scripts/test-progress-split.js
 
+      # Where a bill record is read from: the GovInfo bulk-file reader and the switch to it
+      # when Congress.gov does not answer.
+      - name: Test bill sources (offline)
+        run: node scripts/test-bill-source.js
+
       - name: Test filtered links (offline)
         run: node scripts/test-url-filters.js
 
