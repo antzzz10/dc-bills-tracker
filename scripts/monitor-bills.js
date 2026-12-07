@@ -14,7 +14,7 @@ import { isProvision } from '../src/lib/measureStatus.js';
 import { fetchFullCosponsorList, nextStoreRecord, sponsorRecord, congressGovBillUrl } from './lib/statehood.js';
 import { redactKey } from './lib/congress-api.js';
 import { collectEvents, composePosts } from './lib/bluesky-posts.js';
-import { companionNumbers, pickLead, companionRecord, mergeCompanions, otherChamberActed, reorderNumbers } from './lib/companions.js';
+import { companionNumbers, pickLead, companionRecord, mergeCompanions, otherChamberActed, eligibleLeads, readActions, demotedLeadRecord, switchedEntryFields } from './lib/companions.js';
 import { fetchSenateVote, reconcileSenateVote, parseActionTally, selectSenateVote, mergeSenateVote, checkLockedSenateVote, checkSupersededSenateVote } from './lib/senate-votes.js';
 
 // Every network call gets a deadline. On 2026-11-10 one Congress.gov request never
@@ -852,10 +852,16 @@ function updateBillsJson(section, billId, passageInfo, status, { leadNumber = nu
     // requires the next one to be hand-flagged the same way.
     if (!bill.status) bill.status = {};
     if (leadNumber) {
-      const reordered = reorderNumbers(bill.billNumbers, leadNumber);
-      if (reordered[0] !== bill.billNumbers[0]) {
-        console.log(`  ↔️  ${reordered[0]} now leads ${billId} (was ${bill.billNumbers[0]})`);
-        bill.billNumbers = reordered;
+      const next = switchedEntryFields(bill, leadNumber);
+      if (next.billNumbers[0] !== bill.billNumbers[0]) {
+        console.log(`  ↔️  ${next.billNumbers[0]} now leads ${billId} (was ${bill.billNumbers[0]})`);
+        // Everything stored about the old lead goes: its stage, dates, counts, flags and
+        // votes are not this bill's. They are filled below from the new lead's lookup,
+        // which the caller has checked is complete. The old lead's record was put in
+        // `companions` by the caller before this write.
+        bill.billNumbers = next.billNumbers;
+        bill.status = next.status;
+        bill.passage = next.passage;
         // A stored link to the old lead's page would now sit under the new lead's status;
         // the card links each number on its own.
         delete bill.congressGovLink;
@@ -1018,6 +1024,7 @@ function writeCompanions(section, billId, fresh) {
     reloadBillsData();
     const bill = (billsData[section] || []).find(b => b.id === billId);
     if (!bill) return;
+    fresh = (fresh || []).filter(Boolean);
     const numbers = companionNumbers(bill);
     if (numbers.length === 0) {
       // Final, locked or no longer a pair: nothing is looked up separately any more.
@@ -1160,6 +1167,20 @@ async function monitorBills() {
     return result;
   }
 
+  // First numbers carried by more than one entry (one measure stored as several
+  // provisions). Read once: the loop below never adds or removes entries.
+  const firstNumberKey = entry => `${entry.congress}:${String((entry.billNumbers || [])[0] || entry.id).replace(/\s+/g, '').toUpperCase()}`;
+  const sharedFirstNumbers = (() => {
+    const seen = new Map();
+    for (const section of ['bills', 'supportBills', 'routineBills', 'statehoodBarriers']) {
+      for (const entry of billsData[section] || []) {
+        const key = firstNumberKey(entry);
+        seen.set(key, (seen.get(key) || 0) + 1);
+      }
+    }
+    return new Set([...seen].filter(([, n]) => n > 1).map(([key]) => key));
+  })();
+
   // An entry is looked up in its own Congress, which every entry must record. Guessing the
   // current one is how a stale or past-Congress number would pick up a stranger's status.
   function congressOf(entry, section, billNumber) {
@@ -1223,32 +1244,34 @@ async function monitorBills() {
       // A House and Senate pair kept as one entry: every number is looked up, and the
       // entry follows whichever version has got furthest (scripts/lib/companions.js).
       // H.R. 51 and S. 51 are separate flagship entries with their own stored lists.
-      const others = isFlagship ? [] : companionNumbers(bill).filter(n => parseBillNumber(n));
+      // Not for an entry whose first number another entry shares (H.R. 1968's three
+      // provisions): moving one of them to a new lead would split that measure.
+      const paired = !isFlagship && !sharedFirstNumbers.has(firstNumberKey(bill));
+      const others = paired ? companionNumbers(bill).filter(n => parseBillNumber(n)) : [];
       let leadNumber = null;
       let companionsRead = null;
+      // An entry that is no longer looked up as a pair (final, hand-locked, given an
+      // outcome) may still hold records from when it was: clear them.
+      if (others.length === 0 && bill.companions) writeCompanions(section, bill.id, []);
       if (others.length > 0) {
         const read = [];
         for (const other of others) {
           const result = await lookup(other, congress, section);
           if (result.status) read.push(result.status);
         }
+        // Only a companion read in full may take the lead: its status replaces the
+        // entry's whole, so nothing of it may be missing. One read in part keeps its
+        // place this run and is looked at again tomorrow.
         leadNumber = pickLead({
           rank: STAGE_RANK,
-          lead: { number: billNumber, stage: status?.passageInfo?.stage },
+          lead: { number: billNumber, stage: status && readActions(status) ? status.passageInfo?.stage : undefined },
           storedStage: bill.status?.stage,
-          others: read.map(s => ({ number: s.billNumber, stage: s.passageInfo?.stage })),
+          others: eligibleLeads(read, bill.companions, STAGE_RANK),
         });
         const fresh = read.filter(s => s.billNumber !== leadNumber).map(s => companionRecord(s));
         if (leadNumber !== billNumber) {
-          // The old lead becomes a companion: as read this run, or as last stored.
-          const stored = bill.status || {};
-          fresh.push(status ? companionRecord(status) : {
-            billNumber,
-            stage: stored.stage || null,
-            lastAction: stored.lastAction || null,
-            lastActionDate: stored.lastActionDate || null,
-            cosponsors: Number.isInteger(stored.cosponsors) ? stored.cosponsors : null,
-          });
+          // The old lead becomes a companion, from what the entry stores about it.
+          fresh.push(demotedLeadRecord({ number: billNumber, stored: bill.status || {}, status, rank: STAGE_RANK }));
           knownGaps.push({
             billNumber: leadNumber,
             section,
@@ -1279,8 +1302,9 @@ async function monitorBills() {
       // Persist tracked status (stage, votes, cosponsors, hearing/markup/floor flags) for every bill,
       // not just ones that passed a chamber — cosponsor/committee movement matters on its own.
       const updateResult = updateBillsJson(section, bill.id, status.passageInfo, status, { leadNumber });
-      // After the entry's own status is written, so "each chamber has passed a version"
-      // is judged against the stage just stored.
+      // After the entry's own status is written, so the companion list is built for the
+      // number order just stored and "each chamber has passed a version" is judged
+      // against the stage just stored.
       if (companionsRead) writeCompanions(section, bill.id, companionsRead);
       if (updateResult.senateNote) {
         // Entries can share a bill number (H.R. 1968 has three); report each note once.
@@ -1431,6 +1455,13 @@ function diffAgainstPrevious(changes, previousChanges) {
 
     if (!previous) {
       diff.newBills.push(current);
+      continue;
+    }
+    // The entry now follows the other bill of its pair (scripts/lib/companions.js), so
+    // yesterday's record describes a different bill. Its cosponsors, hearings and votes
+    // are not changes to this one; the switch itself is reported in the email's notes.
+    const squashNumber = n => String(n || '').replace(/\s+/g, '').toUpperCase();
+    if (previous.billNumber && current.billNumber && squashNumber(previous.billNumber) !== squashNumber(current.billNumber)) {
       continue;
     }
 

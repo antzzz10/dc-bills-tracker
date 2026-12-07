@@ -89,9 +89,13 @@ export function pairStatusLines(item) {
   const companions = Array.isArray(item?.companions) ? item.companions.filter(c => c && c.billNumber) : []
   const lead = (item?.billNumbers || [])[0]
   if (!lead || companions.length === 0) return []
-  const text = stage => STAGE_LABELS[stage] || 'Has not passed either chamber'
+  // A concurrent or simple resolution is agreed to, not passed.
+  const none = number => /RES\./i.test(String(number).replace(/\s+/g, '')) && !/J\.RES\./i.test(String(number).replace(/\s+/g, ''))
+    ? 'Has not been agreed to in either chamber'
+    : 'Has not passed either chamber'
+  const text = (number, stage) => STAGE_LABELS[stage] || none(number)
   return [
-    { billNumber: lead, text: text(item.status?.stage) },
-    ...companions.map(c => ({ billNumber: c.billNumber, text: text(c.stage) })),
+    { billNumber: lead, text: text(lead, item.status?.stage) },
+    ...companions.map(c => ({ billNumber: c.billNumber, text: text(c.billNumber, c.stage) })),
   ]
 }

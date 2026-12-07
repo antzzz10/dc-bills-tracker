@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   isWholeMeasure, isFinal, companionNumbers, pickLead, companionRecord, mergeCompanions,
-  otherChamberActed, reorderNumbers,
+  otherChamberActed, reorderNumbers, readActions, isComplete, demotedLeadRecord, switchedEntryFields, eligibleLeads,
 } from './lib/companions.js';
 import { pairStatusLines } from '../src/lib/measureStatus.js';
 import { progressSplit } from '../src/lib/progressSplit.js';
@@ -53,16 +53,59 @@ eq(reorderNumbers(['S. 900', 'H.R. 1421'], 'S. 900'), ['S. 900', 'H.R. 1421'], '
 eq(reorderNumbers(['S. 900', 'H.R. 1421'], 'H.R. 7'), ['S. 900', 'H.R. 1421'], 'a number the entry does not list changes nothing');
 
 // What is stored about the companion.
-const status = { billNumber: 'H.R. 1421', passageInfo: { stage: null }, latestAction: 'Referred.', latestActionDate: '2025-02-18', cosponsorsCount: 53 };
+const status = { billNumber: 'H.R. 1421', passageInfo: { stage: null }, latestAction: 'Referred.', latestActionDate: '2025-02-18', cosponsorsCount: 53, missingParts: [] };
 const record = companionRecord(status);
 eq(record, { billNumber: 'H.R. 1421', stage: null, lastAction: 'Referred.', lastActionDate: '2025-02-18', cosponsors: 53 }, 'record');
 eq(companionRecord({ ...status, cosponsorsCount: null }).cosponsors, null, 'an unknown count stays unknown');
 eq(Object.keys(record).some(k => /check|date$/i.test(k) && k !== 'lastActionDate'), false, 'no per-run date, so an unchanged pair writes nothing');
 
+// A lookup whose actions did not arrive knows nothing about the stage.
+const noActions = { ...status, passageInfo: { stage: null }, missingParts: ['actions (HTTP 503)'] };
+eq(readActions(status), true, 'actions read');
+eq(readActions(noActions), false, 'actions missing');
+eq(readActions({ ...status, missingParts: ['cosponsors (no count in the bill record)'] }), true, 'a missing count is not missing actions');
+eq(companionRecord(noActions), null, 'no record from a lookup without actions');
+eq(isComplete(status), true, 'complete');
+eq(isComplete(noActions), false, 'incomplete');
+eq(isComplete({ ...status, missingParts: ['roll-call vote'] }), false, 'a missing vote is incomplete too');
+eq(isComplete(null), false, 'no lookup');
+
+// Which companions may be considered for the lead.
+const reading = (stage, missingParts = []) => ({ billNumber: 'S. 2', passageInfo: { stage }, missingParts });
+eq(eligibleLeads([reading('passed-senate')], [], RANK), [{ number: 'S. 2', stage: 'passed-senate' }], 'a full reading');
+eq(eligibleLeads([reading('passed-both', ['roll-call vote'])], [], RANK), [], 'a reading missing a part cannot lead');
+eq(eligibleLeads([reading('passed-senate')], [{ billNumber: 'S. 2', stage: 'passed-both' }], RANK), [], 'a reading that shows less than is stored cannot lead');
+eq(eligibleLeads([reading('passed-both')], [{ billNumber: 's.2', stage: 'passed-both' }], RANK).length, 1, 'one that confirms the stored stage can');
+eq(eligibleLeads([reading('enacted')], [{ billNumber: 'S. 2', stage: 'passed-both' }], RANK).length, 1, 'and one that is further');
+eq(eligibleLeads([], [{ billNumber: 'S. 2', stage: 'passed-both' }], RANK), [], 'nothing read');
+eq(eligibleLeads([reading(null)], null, RANK), [{ number: 'S. 2', stage: null }], 'no stored records');
+
+// A lead being overtaken keeps the furthest stage the entry recorded for it.
+const storedLead = { stage: 'passed-house', lastAction: 'Received in the Senate.', lastActionDate: '2026-03-01', cosponsors: 12, hasFloorVote: true };
+const short = { billNumber: 'H.R. 2056', passageInfo: { stage: null }, latestAction: 'Received in the Senate.', latestActionDate: '2026-03-01', cosponsorsCount: 13, missingParts: [] };
+eq(demotedLeadRecord({ number: 'H.R. 2056', stored: storedLead, status: short, rank: RANK }),
+  { billNumber: 'H.R. 2056', stage: 'passed-house', lastAction: 'Received in the Senate.', lastActionDate: '2026-03-01', cosponsors: 13 },
+  'a short action list this run does not erase a stored passage');
+eq(demotedLeadRecord({ number: 'H.R. 2056', stored: storedLead, status: null, rank: RANK }).stage, 'passed-house', 'nor does a failed lookup');
+eq(demotedLeadRecord({ number: 'H.R. 2056', stored: storedLead, status: { ...short, missingParts: ['actions (timeout)'], passageInfo: { stage: 'passed-both' } }, rank: RANK }).stage, 'passed-house', 'a stage read without actions is not used');
+eq(demotedLeadRecord({ number: 'H.R. 2056', stored: {}, status: { ...short, passageInfo: { stage: 'passed-house' } }, rank: RANK }).stage, 'passed-house', 'a fresh stage is used when it is further');
+eq(demotedLeadRecord({ number: 'H.R. 2056', stored: {}, status: null, rank: RANK }),
+  { billNumber: 'H.R. 2056', stage: null, lastAction: null, lastActionDate: null, cosponsors: null }, 'nothing known');
+
+// On a switch the entry keeps nothing that described the old lead: not its stage, dates,
+// counts, flags, the both-chambers flag or its recorded votes.
+const before = { id: 'hr2056-s1522', billNumbers: ['H.R. 2056', 'S. 1522'], title: 'T', sponsors: ['A', 'B'],
+  status: { ...storedLead, bothChambersPassed: true, introducedDate: '2025-03-11', committees: ['Judiciary'] },
+  passage: { house: { date: '2025-06-12', vote: { yeas: 224, nays: 194 } } } };
+eq(switchedEntryFields(before, 'S. 1522'), { billNumbers: ['S. 1522', 'H.R. 2056'], status: {}, passage: {} }, 'switch');
+eq(switchedEntryFields(before, 'H.R. 2056').billNumbers, ['H.R. 2056', 'S. 1522'], 'no switch leaves the order');
+eq(before.passage.house.vote.yeas, 224, 'the entry itself is not changed by asking');
+
 const merge = (fresh, stored) => mergeCompanions({ numbers: ['H.R. 1421'], fresh, stored, rank: RANK });
 eq(merge([record], []), [record], 'first record');
 eq(merge([], [record]), [record], 'a failed lookup keeps the last record');
 eq(merge([], []), [], 'nothing known');
+eq(merge([companionRecord(noActions)].filter(Boolean), [{ ...record, stage: 'passed-house' }])[0].stage, 'passed-house', 'a lookup without actions keeps the stored record');
 eq(merge([{ ...record, stage: null }], [{ ...record, stage: 'passed-house' }])[0].stage, 'passed-house', 'a stage never moves backwards');
 eq(merge([{ ...record, stage: 'passed-house' }], [record])[0].stage, 'passed-house', 'and does move forwards');
 eq(mergeCompanions({ numbers: ['S. 900'], fresh: [], stored: [record], rank: RANK }), [], 'a record for a number no longer a companion is dropped');
@@ -85,6 +128,10 @@ eq(pairStatusLines(pair()), [], 'no lines without a companion record');
 eq(pairStatusLines({ billNumbers: ['H.R. 5242'], status: {} }), [], 'no lines for a single bill');
 eq(pairStatusLines(pair({ companions: 'x' })), [], 'a malformed field shows nothing');
 eq(pairStatusLines(pair({ companions: [null, {}] })), [], 'empty records show nothing');
+eq(pairStatusLines({ billNumbers: ['H.Con.Res. 9', 'S.Con.Res. 4'], status: {}, companions: [{ billNumber: 'S.Con.Res. 4', stage: null }] }).map(l => l.text),
+  ['Has not been agreed to in either chamber', 'Has not been agreed to in either chamber'], 'a concurrent resolution is agreed to, not passed');
+eq(pairStatusLines({ billNumbers: ['H.J.Res. 192', 'S.J.Res. 195'], status: {}, companions: [{ billNumber: 'S.J.Res. 195', stage: 'passed-senate' }] }).map(l => l.text),
+  ['Has not passed either chamber', 'Passed Senate'], 'a joint resolution passes');
 
 // One entry per pair is one counted measure, at the entry's own stage.
 const split = progressSplit([pair({ status: { stage: 'passed-senate' }, companions: [record] }), { id: 'x', billNumbers: ['H.R. 2'], status: { stage: 'passed-house' } }]);
@@ -96,8 +143,10 @@ eq(both.movingWhere, 'mixed', 'not said to await the House when a House version 
 const data = JSON.parse(readFileSync(new URL('../src/data/bills.json', import.meta.url), 'utf-8'));
 const ids = new Set(data.bills.map(b => b.id));
 eq([ids.has('s900'), ids.has('hr1421'), ids.has('hr954'), ids.has('s3710')], [true, false, true, false], 'one entry per pair');
-eq(data.bills.find(b => b.id === 's900').billNumbers, ['S. 900', 'H.R. 1421'], 'flag bill pair');
-eq(data.bills.find(b => b.id === 'hr954').billNumbers, ['H.R. 954', 'S. 3710'], 'SOAR pair');
+// In either order: the monitor moves whichever version has got furthest to the front.
+const sorted = id => [...data.bills.find(b => b.id === id).billNumbers].sort();
+eq(sorted('s900'), ['H.R. 1421', 'S. 900'], 'flag bill pair');
+eq(sorted('hr954'), ['H.R. 954', 'S. 3710'], 'SOAR pair');
 // No whole-measure number sits on two entries with different first numbers.
 const owner = new Map();
 for (const entry of [...data.bills, ...data.supportBills, ...(data.routineBills || []), ...(data.statehoodBarriers || [])]) {

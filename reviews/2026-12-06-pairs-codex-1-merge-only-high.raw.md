@@ -1,0 +1,17 @@
+**Recommendation: DO NOT SHIP.** The merge addresses the immediate duplicate-stage conflict, but it also removes the only daily status lookup for H.R. 1421 and puts both bill numbers under S. 900’s passage status.
+
+- **MATERIAL — H.R. 1421 will no longer be monitored.** The merged entry lists S. 900 first ([bills.json](src/data/bills.json:1972)), and the monitor looks up only `billNumbers[0]` ([monitor-bills.js](scripts/monitor-bills.js:1145)). If H.R. 1421 advances independently, the daily monitor will miss it. This is how the other companion-pair entries are handled too, but removing the separate House entry creates a new loss of coverage for this pair.
+
+- **MATERIAL — The passed card can imply that H.R. 1421 passed the Senate.** Once S. 900 advances, the card displays both numbers beside one “Passed Senate” status ([PassedBillsSection.jsx](src/components/PassedBillsSection.jsx:40)). The supplied facts say H.R. 1421 remains in committee. The shared status does not identify which numbered bill passed.
+
+- **MATERIAL — The unchanged H.R. 954 / S. 3710 pair can stop a future update in the same way.** They share H.R. 954 but have different first numbers ([bills.json](src/data/bills.json:2431), [Senate entry](src/data/bills.json:3064)). If either reaches a passage stage while the other remains at its current null stage, the claims check groups them and rejects the disagreement ([check-published-claims.js](scripts/check-published-claims.js:300)). This is a pre-existing risk, not caused by this diff; the Senate description also says it has added provisions, so blindly merging it deserves care.
+
+- **NOTE — Old `#hr1421` links stop targeting a card.** Card anchors use the entry ID ([BillCard.jsx](src/components/BillCard.jsx:21)). Searching for H.R. 1421 still finds the merged entry, and its number remains a Congress.gov link.
+
+The stale Bluesky ledger key is well formed and does not itself cause an error, event, or post: event generation iterates current candidates, while unmatched records remain in the ledger ([bluesky-posts.js](scripts/lib/bluesky-posts.js:149)). The existing `s900` ledger record can support a normal S. 900 stage event. The monitor is currently in **shadow mode**, so it prepares posts rather than publishing them. Discovery indexes every listed bill number, so it should still recognize H.R. 1421 as tracked ([discover-bills.js](scripts/discover-bills.js:289)).
+
+For the immediate update, the duplicate removal and golden-label re-key are consistent with the existing counting logic. The current copy passes `lint-bills.js`; an in-memory stage change gives **90 total, 4 law, 11 cleared a chamber, and 75 not passed**, versus 90 / 4 / 10 / 76 now. Besides the changed counts, the summary wording changes from “10 passed the House and await the Senate” to “11 cleared at least one chamber and are not law,” because the moving group now includes a Senate passage. The merged card and export also carry both sponsors.
+
+I could not verify an end-to-end next run: generating stats writes files, which the review-only instruction prohibits, and the checked-in copy lacks two generated statehood API files, so the claims check currently stops on those missing files. Thus I cannot guarantee all three checks will pass after a real monitor run; other API or data changes could also affect it. I accepted the supplied Congress.gov facts rather than making a live request. No files were changed.
+
+DO NOT SHIP

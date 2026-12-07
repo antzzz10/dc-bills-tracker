@@ -127,7 +127,11 @@ export function getUpdateBannerMessage({ passedBills = [], upcomingFloorVotes = 
           ? 'Sent to the states for ratification.'
           : passedBoth
             ? (isConstitutionalAmendment(mostRecent) ? '' : 'Awaiting presidential signature.')
-            : `Now headed to the ${chamber === 'House' ? 'Senate' : 'House'}.`
+            // The other chamber has already passed its own version or different text:
+            // nothing is "headed" there (status.bothChambersPassed, set by the monitor).
+            : mostRecent.status?.bothChambersPassed
+              ? ''
+              : `Now headed to the ${chamber === 'House' ? 'Senate' : 'House'}.`
       return {
         icon: 'siren',
         date: formattedDate,

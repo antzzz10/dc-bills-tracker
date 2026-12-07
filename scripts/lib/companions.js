@@ -71,9 +71,37 @@ export function pickLead({ rank, lead, storedStage, others }) {
 }
 
 /** What is kept about a companion: enough for the card to say what that bill has done. */
+/**
+ * Whether a lookup read the bill's actions. The stage comes from the action list, so
+ * without it "no stage" means "not known this run", never "has not passed".
+ */
+export const readActions = status => !(status?.missingParts || []).some(p => String(p).startsWith('actions'));
+
+/** A lookup with nothing missing: the only kind a new lead may be taken from. */
+export const isComplete = status => Boolean(status) && (status.missingParts || []).length === 0;
+
+/**
+ * The companions that may be considered for the lead this run, as [{ number, stage }]:
+ * read in full, and at a stage no earlier than the one already stored for that bill. A
+ * new lead's status replaces the entry's whole, so a reading that is missing a part, or
+ * that shows less than is already known (a short action list), is not taken: the bill
+ * keeps its place and its stored record, and is looked at again the next day.
+ */
+export function eligibleLeads(read = [], stored = [], rank) {
+  const rankOf = stage => rank[stage] || 0;
+  const storedStage = new Map((stored || []).filter(r => r && r.billNumber).map(r => [squash(r.billNumber), r.stage || null]));
+  return read
+    .filter(isComplete)
+    .filter(status => rankOf(status.passageInfo?.stage) >= rankOf(storedStage.get(squash(status.billNumber))))
+    .map(status => ({ number: status.billNumber, stage: status.passageInfo?.stage }));
+}
+
 // No per-record check date: bills.json is committed on every run, and re-dating every
 // pair daily would bury real changes. The file's own lastChecked says when the sweep ran.
+// Returns null when the actions did not arrive: the last stored record is then kept, and
+// with none stored the card says nothing about that bill rather than "has not passed".
 export function companionRecord(status) {
+  if (!readActions(status)) return null;
   return {
     billNumber: status.billNumber,
     stage: status.passageInfo?.stage || null,
@@ -117,6 +145,40 @@ export function otherChamberActed(leadStage, companions = []) {
   if (PASSED_HOUSE.has(leadStage)) return stages.some(s => PASSED_SENATE.has(s));
   if (PASSED_SENATE.has(leadStage)) return stages.some(s => PASSED_HOUSE.has(s));
   return false;
+}
+
+/**
+ * The record for a lead that is being overtaken, built from what the entry stores about
+ * it, with this run's reading used only where it adds something. The entry's stored
+ * stage is the lead's furthest known progress and is never lowered: a short action list
+ * this run must not turn "Passed House" into "has not passed".
+ */
+export function demotedLeadRecord({ number, stored = {}, status = null, rank }) {
+  const rankOf = stage => rank[stage] || 0;
+  const freshStage = status && readActions(status) ? status.passageInfo?.stage || null : null;
+  const storedStage = stored.stage || null;
+  return {
+    billNumber: number,
+    stage: rankOf(freshStage) > rankOf(storedStage) ? freshStage : storedStage,
+    lastAction: status?.latestAction || stored.lastAction || null,
+    lastActionDate: status?.latestActionDate || stored.lastActionDate || null,
+    cosponsors: Number.isInteger(status?.cosponsorsCount) ? status.cosponsorsCount
+      : Number.isInteger(stored.cosponsors) ? stored.cosponsors : null,
+  };
+}
+
+/**
+ * What an entry keeps when another number takes the lead: nothing that described the old
+ * lead. Its stage, last action, dates, cosponsors, committee flags and recorded votes
+ * all belonged to that bill, so the status and the votes start empty and are filled from
+ * the new lead's own lookup. Returns the fields to assign to the entry.
+ */
+export function switchedEntryFields(entry, leadNumber) {
+  return {
+    billNumbers: reorderNumbers(entry.billNumbers, leadNumber),
+    status: {},
+    passage: {},
+  };
 }
 
 /** The entry's numbers with `leadNumber` moved to the front; the rest keep their order. */
