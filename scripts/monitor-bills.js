@@ -922,7 +922,9 @@ function updateBillsJson(section, billId, passageInfo, status) {
       // provenance backfill reaches records that already have a correct tally (see
       // decisions/2026-08-23-vote-provenance-phase1.md). Once `source` is set it never
       // triggers again on its own, so this does not add to bills.json's daily diff churn.
-      const needsUpdate = !existingVote ||
+      // `vote` is absent on a stored voice-vote record (a date, no tally): reading its
+      // yeas threw, and the catch below then dropped every change to the entry.
+      const needsUpdate = !existingVote || !existingVote.vote ||
                           existingVote.vote.yeas !== passageInfo.houseVote.yeas ||
                           existingVote.vote.nays !== passageInfo.houseVote.nays ||
                           existingVote.date !== passageInfo.houseVote.date ||

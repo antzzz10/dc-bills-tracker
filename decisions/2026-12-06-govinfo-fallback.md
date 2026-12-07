@@ -38,8 +38,9 @@ the check reads: title, dates, latest action, cosponsor count and all six action
 - A 404 from the API is an answer (a wrong number), and the bulk files are not asked.
 - Nothing read from a bulk file may show less than an earlier run stored from the API:
   a hearing, markup or floor flag is not cleared, the latest action is not replaced by
-  an earlier one, a stage is not swapped for another of the same rank, and a stored
-  vote is not replaced. A stored cosponsor count is not changed at all from a bulk
+  an earlier one, a stage is not swapped for another of the same rank, and a chamber
+  whose passage is already recorded (by tally or by voice vote) takes no vote from a
+  bulk file. A stored cosponsor count is not changed at all from a bulk
   file, up or down: it waits for the API. The bulk copy is published in batches and can
   be behind. The same rule covers the spending bills that riders sit on.
 - A file must be whole and well formed, be for the bill asked for, and hold its own

@@ -108,9 +108,10 @@ eq(guardBulkStatus(bulkStatus(), stored, RANK).held, [], 'an equal record holds 
   const noRoll = guardBulkStatus(bulkStatus({ passageInfo: { stage: 'passed-house', senateVote: null, senateLatestWithoutRoll: true } }), stored, RANK, { senate: { vote: { yeas: 52, nays: 48 } } });
   eq([noRoll.status.passageInfo.senateLatestWithoutRoll, noRoll.held], [null, ['Senate vote']], '"no roll call" from a bulk list does not retire a stored tally');
   eq(votes.houseVote.yeas, 220, 'the caller\'s passage object is not changed');
-  // A stored voice vote (a date, no tally) does not block that chamber's first roll call.
-  const voice = guardBulkStatus(bulkStatus({ passageInfo: votes }), stored, RANK, { senate: { date: '2025-03-14' }, house: { date: '2025-02-01', vote: null } });
-  eq([voice.status.passageInfo.senateVote.yeas, voice.status.passageInfo.houseVote.yeas, voice.held], [51, 220, []], 'a voice-vote record is not a tally');
+  // A stored voice vote (a date, no tally) is a record of that chamber's passage too: a
+  // tally from a bulk list could be an earlier vote, so it waits for the API.
+  const voice = guardBulkStatus(bulkStatus({ passageInfo: votes }), stored, RANK, { senate: { date: '2026-12-03' }, house: { date: '2025-02-01', vote: null } });
+  eq([voice.status.passageInfo.senateVote, voice.status.passageInfo.houseVote, voice.held], [null, null, ['House vote', 'Senate vote']], 'a voice-vote record also holds the vote');
 }
 {
   const g = guardBulkStatus(bulkStatus({ hasFloorVote: false, hasCommitteeHearing: false }), stored, RANK);

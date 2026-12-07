@@ -109,8 +109,9 @@ const BULK_FLAGS = ['hasFloorVote', 'hasCommitteeHearing', 'hasCommitteeMarkup']
  *   - a stage of the same rank as the stored one is not swapped for it (the monitor's
  *     own guard already refuses a lower rank), so one chamber's passage is not
  *     re-announced as the other's;
- *   - a recorded vote already stored for a chamber is not replaced: a bulk list that
- *     stops short of the latest passage would put an earlier tally on the card;
+ *   - a chamber whose passage is already recorded, by tally or by voice vote, takes no
+ *     vote from a bulk list: one that stops short of the latest passage would put an
+ *     earlier tally on the card;
  * and, when the bill record itself came from the bulk file:
  *   - a stored cosponsor count is not changed at all, up or down. A copy that is behind
  *     can be higher (before a withdrawal) as well as lower, and either would be a false
@@ -145,9 +146,11 @@ export function guardBulkStatus(status, stored = {}, rank = {}, storedPassage = 
     held.push('stage');
   }
 
-  // A stored tally, not merely a stored passage: a voice vote is recorded with a date and
-  // no `vote`, and a later roll call for that chamber is then its first tally.
-  const hasTally = side => Boolean(storedPassage?.[side]?.vote);
+  // Any stored record of that chamber's passage, a voice vote (a date, no tally) included.
+  // A bulk list cannot be shown to end at the same passage the record describes, so a
+  // tally read from it could be an earlier vote put beside a later passage. With a
+  // record stored, the vote waits for the API; with none, the first one read is taken.
+  const hasTally = side => Boolean(storedPassage?.[side]);
   if (next.passageInfo && ((hasTally('house') && next.passageInfo.houseVote) || (hasTally('senate') && (next.passageInfo.senateVote || next.passageInfo.senateLatestWithoutRoll)))) {
     const passage = { ...next.passageInfo };
     if (hasTally('house') && passage.houseVote) {
