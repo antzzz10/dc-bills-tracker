@@ -1232,7 +1232,10 @@ async function monitorBills() {
 
       changes.push(changeRecord(bill.id, section, bill.title, status, priorityInfo, bill.status));
       looked.add(bill.id);
-      if (Number.isInteger(status.cosponsorsCount)) freshCosponsors.set(bill.id, status.cosponsorsCount);
+      // "Fresh" means read from the API this run. A count from a bulk file is held at the
+      // stored value (guardBulkStatus), which is not an observation the post planner may
+      // call a change.
+      if (Number.isInteger(status.cosponsorsCount) && status.source !== GOVINFO) freshCosponsors.set(bill.id, status.cosponsorsCount);
       checkedBySection[section]++;
       logPriority(priorityInfo);
     }
@@ -1290,7 +1293,10 @@ async function monitorBills() {
       hasFloorVote: prev.hasFloorVote,
       hasCommitteeHearing: prev.hasCommitteeHearing,
       hasCommitteeMarkup: prev.hasCommitteeMarkup,
-      cosponsors: prev.cosponsorsCount
+      cosponsors: prev.cosponsorsCount,
+      // For the bulk-file guard: the last recorded latest action must not move back.
+      lastAction: prev.latestAction,
+      lastActionDate: prev.latestActionDate
     };
     // The same rule as for an entry: a record read from a bulk file may not show less
     // than the last run recorded, or its recovery would be announced as news.

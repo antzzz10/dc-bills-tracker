@@ -145,13 +145,16 @@ export function guardBulkStatus(status, stored = {}, rank = {}, storedPassage = 
     held.push('stage');
   }
 
-  if (next.passageInfo && ((storedPassage?.house && next.passageInfo.houseVote) || (storedPassage?.senate && (next.passageInfo.senateVote || next.passageInfo.senateLatestWithoutRoll)))) {
+  // A stored tally, not merely a stored passage: a voice vote is recorded with a date and
+  // no `vote`, and a later roll call for that chamber is then its first tally.
+  const hasTally = side => Boolean(storedPassage?.[side]?.vote);
+  if (next.passageInfo && ((hasTally('house') && next.passageInfo.houseVote) || (hasTally('senate') && (next.passageInfo.senateVote || next.passageInfo.senateLatestWithoutRoll)))) {
     const passage = { ...next.passageInfo };
-    if (storedPassage.house && passage.houseVote) {
+    if (hasTally('house') && passage.houseVote) {
       passage.houseVote = null;
       held.push('House vote');
     }
-    if (storedPassage.senate && (passage.senateVote || passage.senateLatestWithoutRoll)) {
+    if (hasTally('senate') && (passage.senateVote || passage.senateLatestWithoutRoll)) {
       // Neither a tally nor "the latest passage had no roll call": both are read from
       // the action list, and either could describe an earlier passage.
       passage.senateVote = null;
