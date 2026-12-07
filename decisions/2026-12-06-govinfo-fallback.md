@@ -81,6 +81,8 @@ the bulk file and compared with the stored list.
   published file, whose `source` line explains the mark. The mark goes on the next API
   read.
 - The entry's cosponsor count is never taken from a bulk list.
+- The same check runs when the bill and its actions answered and only the API's
+  cosponsors endpoint did not: the bulk file is fetched for its rows alone.
 
 What "checked" then means: the stored list agreed with a second copy of the record
 today. That copy can be some hours behind, the same lag the tracker's other figures

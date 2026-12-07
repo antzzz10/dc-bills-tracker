@@ -141,6 +141,9 @@ const payload = store => buildStatehoodPayload({ store: { bills: { s51: store } 
     eq(/fetchResult\.count/.test(branch.replace(/console\.log\([^\n]*\n/g, '')), false, 'the bulk list\'s own count sets nothing in this branch');
   }
   eq(guardBulkStatus({ ...status, cosponsorsCount: null }, {}, {}, {}).status.cosponsorsCount, null, 'an unknown count stays unknown with nothing stored');
+  // When the API answered for the bill but not for its cosponsors, the bulk file is
+  // fetched for its rows so the stored list can still be confirmed.
+  eq(/if \(apiAnswering && !fetchResult\.complete\) \{\s+try \{\s+const bulk = await billSource\.loadBulk\(congress, billType, number\);\s+const fromBulk = cosponsorListFromBulk\(bulk\.cosponsorRows\);\s+if \(fromBulk\.complete\) \{/.test(monitor), true, 'a failed cosponsors request alone also falls back to the bulk rows');
   // A list that differs is an error, counted once per lookup.
   eq(/const difference = bulkDiffersFromStored\(fetchResult, previous\);[\s\S]{0,900}const already = errors\.find\(e => e\.billNumber === billNumber && e\.section === section\);\s+if \(already\) already\.reason = `\$\{already\.reason\}; \$\{reason\}`;\s+else errors\.push\(\{ billNumber, section, reason \}\);/.test(monitor), true, 'a list that differs is an error, joined to the lookup\'s own error if it has one');
 }

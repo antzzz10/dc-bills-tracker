@@ -323,4 +323,17 @@ for (const status of [500, 502, 429]) {
   eq(/SECRETKEY/.test(r.actionsError) || lines.some(l => /SECRETKEY/.test(l)), false, 'no key in the missing-part reason');
 }
 
+// The bulk file alone, for a caller that has the bill from the API already.
+{
+  const s = source({ api: apiUp, bulk: bulkS900 });
+  const r = await s.loadBulk(119, 's', 900);
+  eq([r.bill.title, r.actions.length, r.cosponsorRows.length], ['Make American Flags in America Act of 2025', 6, 7], 'the parsed file, rows included');
+  eq([s.calls, s.counts], [['bulk'], { api: 0, bulk: 0, mixed: 0, apiFailures: 0 }], 'one request, not counted as a bill read');
+  const down = source({ api: apiUp, bulk: () => http(503) });
+  await assert.rejects(down.loadBulk(119, 's', 900), /^Error: GovInfo: HTTP 503$/);
+  const wrong = source({ api: apiUp, bulk: bulkS900 });
+  await assert.rejects(wrong.loadBulk(119, 's', 901), /GovInfo: file is for 119\/s\/900, expected 119\/s\/901/);
+  checks += 2;
+}
+
 console.log(`✅ ${checks} bill-source checks passed`);

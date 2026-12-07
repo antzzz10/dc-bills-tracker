@@ -370,5 +370,19 @@ export function createBillSource({
     }
   }
 
-  return { load, apiDown, counts };
+  /**
+   * The bulk file alone, for a caller that already has the bill from the API and needs
+   * only what the file holds beside it (the statehood bill's cosponsor rows, when the
+   * API's cosponsors endpoint did not answer). Resolves to parseBillStatus's result, or
+   * rejects with the reason, key removed. Not counted as a bill read.
+   */
+  async function loadBulk(congress, billType, number) {
+    try {
+      return await fromBulk(congress, billType, number);
+    } catch (error) {
+      throw new Error(`GovInfo: ${redactKey(error.message)}`);
+    }
+  }
+
+  return { load, loadBulk, apiDown, counts };
 }

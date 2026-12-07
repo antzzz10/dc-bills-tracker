@@ -587,7 +587,7 @@ async function fetchBillStatus(billNumber, congress, { fullCosponsorList = false
       // marked as such. A bulk list is never stored or published; the caller, which has
       // the stored list, uses it only to confirm that list is unchanged.
       const apiAnswering = record.source !== GOVINFO && !billSource.apiDown();
-      const fetchResult = apiAnswering
+      let fetchResult = apiAnswering
         ? await fetchFullCosponsorList({
           apiBase: API_BASE_URL, congress, billType, number, apiKey: CONGRESS_API_KEY,
           fetchOptions: { timeoutMs: REQUEST_TIMEOUT_MS }
@@ -595,6 +595,21 @@ async function fetchBillStatus(billNumber, congress, { fullCosponsorList = false
         : record.cosponsorRows
           ? cosponsorListFromBulk(record.cosponsorRows)
           : { complete: false, reason: 'Congress.gov is not answering; the list was not refreshed' };
+      // The bill and its actions answered but the cosponsors endpoint did not: the bulk
+      // file is fetched for its rows alone, so the stored list can still be confirmed.
+      // If that fails too, the API's own reason stands.
+      if (apiAnswering && !fetchResult.complete) {
+        try {
+          const bulk = await billSource.loadBulk(congress, billType, number);
+          const fromBulk = cosponsorListFromBulk(bulk.cosponsorRows);
+          if (fromBulk.complete) {
+            console.log(`  ↪️  Congress.gov did not return the cosponsor list (${redactKey(fetchResult.reason)}); read GovInfo's bulk file`);
+            fetchResult = { ...fromBulk, firstPage: fetchResult.firstPage };
+          }
+        } catch (error) {
+          console.log(`  ↪️  Cosponsor list: Congress.gov did not answer, and ${error.message}`);
+        }
+      }
       // The bill record and the list are two requests; they must report the same count.
       // (A bulk list is not held to the bill record's count: when the bill came from the
       // API the two are different copies, and the caller compares it with the stored list.)
