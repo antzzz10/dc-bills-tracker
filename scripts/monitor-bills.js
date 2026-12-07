@@ -603,10 +603,13 @@ async function fetchBillStatus(billNumber, congress, { fullCosponsorList = false
         fetchResult.reason = `list has ${fetchResult.count}, bill record says ${bill.cosponsors.count}`;
       }
       if (fetchResult.complete && fetchResult.source === 'govinfo') {
-        // A bulk list only confirms the stored one, so it never sets the entry's count:
-        // that stays the bill record's own (from the API, or held at the stored value
-        // when the bill came from the bulk file too).
-        cosponsorsCount = Number.isInteger(bill.cosponsors?.count) ? bill.cosponsors.count : 0;
+        // A bulk list only confirms the stored one, so it never sets the entry's count.
+        // With the bill from the API, the count is the API bill record's own. With the
+        // bill from the bulk file too, its count is those same bulk rows counted, so it
+        // is left unknown this run (null) and whatever is stored, or nothing, stays.
+        cosponsorsCount = record.source === GOVINFO
+          ? null
+          : Number.isInteger(bill.cosponsors?.count) ? bill.cosponsors.count : 0;
         console.log(`  ↪️  Cosponsor list read from GovInfo's bulk file to compare with the stored list: ${fetchResult.count}`);
       } else if (fetchResult.complete) {
         cosponsorsCount = fetchResult.count;
@@ -1196,7 +1199,12 @@ async function monitorBills() {
           const difference = bulkDiffersFromStored(fetchResult, previous);
           if (difference) {
             console.log(`  ⏸️  Kept the stored cosponsor list and its date: ${difference}`);
-            errors.push({ billNumber, section, reason: `Cosponsor list not confirmed: Congress.gov did not answer, and ${difference}` });
+            // One lookup counts once against the run's health: if it already has an
+            // error (a roll-call vote that did not arrive, say), the reason joins it.
+            const reason = `Cosponsor list not confirmed: Congress.gov did not answer, and ${difference}`;
+            const already = errors.find(e => e.billNumber === billNumber && e.section === section);
+            if (already) already.reason = `${already.reason}; ${reason}`;
+            else errors.push({ billNumber, section, reason });
             statehoodStore.bills[bill.id] = nextStoreRecord({ previous, entry: bill, billMeta: null, fetchResult: { complete: false, reason: difference }, now });
           } else {
             console.log(`  ✓ Cosponsor list confirmed unchanged against GovInfo's bulk file (${previous.cosponsors.length})`);

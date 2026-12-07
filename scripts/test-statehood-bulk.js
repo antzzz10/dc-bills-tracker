@@ -130,8 +130,12 @@ const payload = store => buildStatehoodPayload({ store: { bills: { s51: store } 
   const g = guardBulkStatus(status, { cosponsors: 43, lastAction: 'x', lastActionDate: '2025-01-09' }, {}, {});
   eq([g.status.cosponsorsCount, g.held], [43, ['cosponsors']], 'the stored count is held');
   const monitor = readFileSync(new URL('./monitor-bills.js', import.meta.url), 'utf-8');
-  eq(/fetchResult\.complete && fetchResult\.source === 'govinfo'\) \{[\s\S]{0,400}cosponsorsCount = Number\.isInteger\(bill\.cosponsors\?\.count\) \? bill\.cosponsors\.count : 0;/.test(monitor), true, 'the monitor takes the count from the bill record, not from a bulk list');
-  eq(/const difference = bulkDiffersFromStored\(fetchResult, previous\);[\s\S]{0,400}errors\.push\(/.test(monitor), true, 'a list that differs is counted as an error');
+  // With the bill from the bulk file too, the count is left unknown (null), so even an
+  // entry with no stored count gets none from bulk rows; from the API bill, it is the API's.
+  eq(/fetchResult\.complete && fetchResult\.source === 'govinfo'\) \{[\s\S]{0,600}cosponsorsCount = record\.source === GOVINFO\s+\? null\s+: Number\.isInteger\(bill\.cosponsors\?\.count\) \? bill\.cosponsors\.count : 0;/.test(monitor), true, 'the monitor never takes the count from bulk rows');
+  eq(guardBulkStatus({ ...status, cosponsorsCount: null }, {}, {}, {}).status.cosponsorsCount, null, 'an unknown count stays unknown with nothing stored');
+  // A list that differs is an error, counted once per lookup.
+  eq(/const difference = bulkDiffersFromStored\(fetchResult, previous\);[\s\S]{0,900}const already = errors\.find\(e => e\.billNumber === billNumber && e\.section === section\);\s+if \(already\) already\.reason = `\$\{already\.reason\}; \$\{reason\}`;\s+else errors\.push\(\{ billNumber, section, reason \}\);/.test(monitor), true, 'a list that differs is an error, joined to the lookup\'s own error if it has one');
 }
 
 console.log(`✅ ${checks} statehood bulk-list checks passed`);
