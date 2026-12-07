@@ -87,3 +87,25 @@ is on the branch `fix/s900-companion-stage` and is not part of this.
   the page should say so is Andria's call.
 - New dependency: `fast-xml-parser` (dev), already used by representdc-data to read the
   same files.
+
+## Review
+
+Seven Codex passes on 2026-12-06 (`reviews/2026-12-06-govinfo-fallback-codex-*.raw.md`).
+The first six each found ways an older bulk record could show less than was stored, or
+be taken for a whole one; each was fixed, which is where the "never shows less" rules
+above come from. The final pass found no fault in the code. Its two findings were that
+the lock file and the test fixtures were missing: they were left out of the copy given
+to it to keep the diff short, and are on the branch (`package-lock.json`,
+`scripts/fixtures/`). The dry runs on GitHub installed from that lock file and ran the
+fixture tests.
+
+Three dry runs of the daily workflow on the branch passed end to end on 2026-12-06, in
+four to six minutes each, where the scheduled runs of December 5 and 6 had stalled for
+45.
+
+## Follow-ups outside this change
+
+- `src/components/PassedBillsSection.jsx` and the House-vote update in
+  `scripts/monitor-bills.js` read a stored vote's yeas without checking that a tally is
+  there. A passage stored as a voice vote (a date, no tally) on an anti-DC measure would
+  trip both. No such entry exists today.
