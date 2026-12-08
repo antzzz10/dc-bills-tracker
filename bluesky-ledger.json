@@ -1,6 +1,6 @@
 {
   "seededAt": "2026-11-14T13:42:52.807Z",
-  "updatedAt": "2026-12-07T04:15:59.814Z",
+  "updatedAt": "2026-12-08T03:14:46.612Z",
   "entries": {
     "hr6578": {
       "measure": "119:H.R.6578",
@@ -95,7 +95,7 @@
     "hr5242-secondchance": {
       "measure": "119:H.R.5242",
       "stage": null,
-      "cosponsors": null
+      "cosponsors": 1
     },
     "hr5163": {
       "measure": "119:H.R.5163",
@@ -135,7 +135,7 @@
     "hconres14-cruz": {
       "measure": "119:H.CON.RES.14",
       "stage": null,
-      "cosponsors": null
+      "cosponsors": 0
     },
     "hr4851": {
       "measure": "119:H.R.4851",
@@ -150,7 +150,7 @@
     "hr1968-abortion": {
       "measure": "119:H.R.1968",
       "stage": "enacted",
-      "cosponsors": null
+      "cosponsors": 0
     },
     "hjres82": {
       "measure": "119:H.J.RES.82",
@@ -170,7 +170,7 @@
     "hr1968-marijuana": {
       "measure": "119:H.R.1968",
       "stage": "enacted",
-      "cosponsors": null
+      "cosponsors": 0
     },
     "s1450": {
       "measure": "119:S.1450",
@@ -205,12 +205,12 @@
     "hr5242-perry-cameras": {
       "measure": "119:H.R.5242",
       "stage": null,
-      "cosponsors": null
+      "cosponsors": 1
     },
     "hr5242-perry-rightturn": {
       "measure": "119:H.R.5242",
       "stage": null,
-      "cosponsors": null
+      "cosponsors": 1
     },
     "hr5525": {
       "measure": "119:H.R.5525",
@@ -235,12 +235,12 @@
     "sconres7-lee": {
       "measure": "119:S.CON.RES.7",
       "stage": null,
-      "cosponsors": null
+      "cosponsors": 0
     },
     "hr1968-budget": {
       "measure": "119:H.R.1968",
       "stage": "enacted",
-      "cosponsors": null
+      "cosponsors": 0
     },
     "s900": {
       "measure": "119:S.900",
