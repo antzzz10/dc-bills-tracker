@@ -68,7 +68,11 @@ jobs:
       # sentences the page will show and asserts each against bills.json. Every falsehood
       # this site has published came from well-formed data, so shape alone is not enough.
       # One command, so a new test file is gated here without editing this workflow.
+      # continue-on-error so a red gate still reaches the report upload and the email;
+      # the commit and deploy key on its outcome, and the last step fails the run.
       - name: Run all tests (npm test)
+        id: tests
+        continue-on-error: true
         run: npm test
 
       - name: Check for unvalidated bills
@@ -150,7 +154,7 @@ jobs:
           retention-days: 90
 
       - name: Commit and push updates
-        if: steps.check_changes.outputs.has_changes == 'true' && github.event.inputs.dry_run != 'true' && steps.summary_meta.outputs.check_failed != 'true'
+        if: steps.check_changes.outputs.has_changes == 'true' && github.event.inputs.dry_run != 'true' && steps.summary_meta.outputs.check_failed != 'true' && steps.tests.outcome == 'success'
         run: |
           git config --global user.name 'DC Bills Monitor'
           git config --global user.email 'github-actions[bot]@users.noreply.github.com'
@@ -192,7 +196,7 @@ jobs:
           fi
 
       - name: Rebuild and deploy site
-        if: steps.check_changes.outputs.has_changes == 'true' && github.event.inputs.dry_run != 'true' && steps.summary_meta.outputs.check_failed != 'true'
+        if: steps.check_changes.outputs.has_changes == 'true' && github.event.inputs.dry_run != 'true' && steps.summary_meta.outputs.check_failed != 'true' && steps.tests.outcome == 'success'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Publishable client key, inlined into the HTML by Vite at build time.
@@ -227,6 +231,8 @@ jobs:
               || steps.summary_meta.outputs.check_failed == 'true'
               && format('⚠️ DC Bills: CHECK FAILED — {0}/{1} lookups errored, data NOT verified',
                         steps.summary_meta.outputs.error_count, steps.summary_meta.outputs.total_bills)
+              || steps.tests.outcome != 'success'
+              && '⚠️ DC Bills: TESTS FAILED (npm test) — data NOT saved or deployed'
               || (steps.summary_meta.outputs.has_meaningful_changes == 'true'
                   && format('DC Bills: notable changes found - {0}', steps.check_changes.outputs.timestamp)
                   || format('DC Bills: no notable changes - {0}', steps.check_changes.outputs.timestamp)) }}
@@ -239,9 +245,14 @@ jobs:
       # Without this the job went green on 2026-07-26 with 77/77 lookups failing, and the
       # only signal was the freshness watchdog 19 hours later.
       - name: Fail the run when the check was unhealthy
-        if: steps.summary_meta.outputs.check_failed == 'true'
+        if: steps.summary_meta.outputs.check_failed == 'true' || steps.tests.outcome != 'success'
         run: |
-          if [ "${{ steps.summary_meta.outputs.planning_failed }}" = "true" ]; then
+          if [ "${{ steps.tests.outcome }}" != "success" ]; then
+            echo "::error::npm test failed (see the 'Run all tests' step). Nothing was committed or deployed."
+          fi
+          if [ "${{ steps.summary_meta.outputs.check_failed }}" != "true" ]; then
+            exit 1
+          elif [ "${{ steps.summary_meta.outputs.planning_failed }}" = "true" ]; then
             echo "::error::Bluesky post planning failed (see the monitor log). Nothing was committed or deployed, and lastChecked was not stamped."
           else
             echo "::error::Bill check unhealthy: ${{ steps.summary_meta.outputs.error_count }}/${{ steps.summary_meta.outputs.total_bills }} lookups failed. Nothing was committed or deployed, and lastChecked was not stamped."

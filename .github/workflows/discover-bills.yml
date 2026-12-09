@@ -264,6 +264,8 @@ jobs:
                 done
               fi
               git rebase -q origin/main || { git rebase --abort; exit 1; }
+              # The combined tree is new: test it before pushing it.
+              npm test || exit 1
             done
           fi
 

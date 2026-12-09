@@ -14,6 +14,9 @@ import {
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const real = JSON.parse(readFileSync(join(__dirname, '../src/data/bills.json'), 'utf-8'));
+// The checks below use H.R. 6578 as the worked example and expect it at 2 cosponsors.
+// Pin that one value: the daily monitor updates real counts, and this test gates its save.
+for (const e of Object.values(real).filter(Array.isArray).flat()) if (e.id === 'hr6578') e.status.cosponsors = 2;
 const NOW = '2026-11-13T00:00:00.000Z';
 const clone = x => JSON.parse(JSON.stringify(x));
 const graphemes = t => [...new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(t)].length;

@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "node scripts/generate-stats.js && vite build",
     "lint": "eslint .",
-    "test": "eslint . && node --test \"scripts/test-*.js\" && node scripts/lint-bills.js && npm run build && node scripts/check-published-claims.js",
+    "test": "eslint . && node --test \"scripts/test-*.js\" && npm run build && node scripts/lint-bills.js && node scripts/check-published-claims.js",
     "preview": "vite preview",
     "predeploy": "npm test",
     "deploy": "gh-pages -d dist --dotfiles",
