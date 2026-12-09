@@ -11,7 +11,6 @@ const csvContent = fs.readFileSync(csvPath, 'utf-8');
 
 // Parse CSV
 const lines = csvContent.split('\n');
-const headers = lines[0].split(',');
 
 const sponsors = {};
 

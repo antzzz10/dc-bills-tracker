@@ -93,7 +93,6 @@ function getWeeklyChanges() {
     const oldBills = [...(oldData.bills || []), ...(oldData.riders || [])];
     const newBills = [...(newData.bills || []), ...(newData.riders || [])].filter(newsworthy);
     const oldById = Object.fromEntries(oldBills.map(b => [b.id, b]));
-    const newById = Object.fromEntries(newBills.map(b => [b.id, b]));
 
     const added = newBills.filter(b => !oldById[b.id]);
     // A changed last action counts only when the action itself is from this week. The

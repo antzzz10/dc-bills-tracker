@@ -1,0 +1,28 @@
+name: Test
+
+# Runs the one test command on every push and pull request, so a red test shows up on
+# the branch before it can reach main. The deploying workflows (monitor-bills.yml,
+# discover-bills.yml) and a local `npm run deploy` run the same `npm test` as a gate.
+on:
+  push:
+    branches-ignore: [gh-pages]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm test

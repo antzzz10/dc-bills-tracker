@@ -62,43 +62,14 @@ jobs:
           CONGRESS_API_KEY: ${{ secrets.CONGRESS_API_KEY }}
         run: node scripts/monitor-bills.js > monitoring-report.txt
 
-      # Data-quality gate: if the updated bills.json fails consistency checks or
-      # drifts from golden labels, fail here so nothing is committed or deployed.
-      # Offline tests for the statehood-bill cosponsor fetch: pagination, withdrawals,
-      # retries and the keep-last-complete-list rule.
-      - name: Test statehood cosponsor fetch (offline)
-        run: node scripts/test-statehood.js
-
-      # Offline tests for reading Senate tallies from senate.gov's XML records.
-      - name: Test Senate vote parsing (offline)
-        run: node scripts/test-senate-votes.js
-
-      - name: Test headline count wording (offline)
-        run: node scripts/test-progress-split.js
-
-      # Where a bill record is read from: the GovInfo bulk-file reader and the switch to it
-      # when Congress.gov does not answer.
-      - name: Test bill sources (offline)
-        run: node scripts/test-bill-source.js
-
-      # The statehood bill's cosponsor list when it is read from GovInfo's bulk file.
-      - name: Test statehood list from the bulk file (offline)
-        run: node scripts/test-statehood-bulk.js
-
-      - name: Test filtered links (offline)
-        run: node scripts/test-url-filters.js
-
-      - name: Lint bill data (consistency + golden-label eval)
-        run: node scripts/lint-bills.js
-
-      - name: Regenerate stats for the claims check
-        run: node scripts/generate-stats.js
-
-      # Claims gate: lint-bills.js validates the data's shape; this renders the sentences
-      # the page will actually show and asserts each against bills.json. Every falsehood
+      # The gate before anything is committed or deployed: `npm test` runs ESLint, every
+      # scripts/test-*.js file, the bill-data lint (consistency + golden labels), the build
+      # (which regenerates stats.json) and the published-claims check, which renders the
+      # sentences the page will show and asserts each against bills.json. Every falsehood
       # this site has published came from well-formed data, so shape alone is not enough.
-      - name: Check published claims (banner + summary)
-        run: node scripts/check-published-claims.js
+      # One command, so a new test file is gated here without editing this workflow.
+      - name: Run all tests (npm test)
+        run: npm test
 
       - name: Check for unvalidated bills
         run: |
@@ -216,7 +187,7 @@ jobs:
                 exit 1
               fi
               git rebase -q origin/main || { git rebase --abort; exit 1; }
-              node scripts/lint-bills.js && node scripts/generate-stats.js && node scripts/check-published-claims.js || exit 1
+              npm test || exit 1
             done
           fi
 
@@ -231,11 +202,10 @@ jobs:
           VITE_POSTHOG_KEY: ${{ vars.VITE_POSTHOG_KEY }}
         run: |
           echo "Rebuilding and deploying site..."
-          npm run build
-
           # Configure git for gh-pages to use GITHUB_TOKEN
           git remote set-url origin https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git
 
+          # predeploy runs `npm test` (which builds) on the saved tree; a failure stops here.
           npm run deploy
           echo "✅ Deployment complete"
 

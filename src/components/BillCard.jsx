@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
 import './BillCard.css'
-import billsData from '../data/bills.json'
 import sponsorsData from '../data/sponsors.json'
 import { stateAbbreviations } from '../data/stateAbbreviations'
 import { CURRENT_CONGRESS } from '../data/config'
@@ -30,7 +29,6 @@ function BillCard({ bill, variant = 'attack' }) {
       }, 300)
     }
   }, [isTargeted])
-  const category = billsData.categories.find(cat => cat.id === bill.category)
 
   // Look up sponsor info from sponsors.json
   const getSponsorInfo = (sponsorName) => {

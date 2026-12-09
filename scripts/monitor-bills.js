@@ -1514,7 +1514,7 @@ function sectionTag(item) {
   return '';
 }
 
-function buildSummaryHtml({ diff, passedBills, errors, knownGaps = [], totalBills, checkedBySection = {}, timestamp, previousTimestamp, runUrl, bluesky = { posts: [], seeded: false, skipped: null } }) {
+function buildSummaryHtml({ diff, passedBills, errors, knownGaps = [], totalBills, checkedBySection = {}, previousTimestamp, runUrl, bluesky = { posts: [], seeded: false, skipped: null } }) {
   const sections = [];
 
   // Shadow mode (2026-11-13 → two weeks): the exact posts, nothing published. Shown first
@@ -1760,7 +1760,7 @@ function generateReport(changes, errors, passedBills, { attempted, checkedBySect
     let history = [];
     try {
       history = JSON.parse(readFileSync(resultsPath, 'utf-8'));
-    } catch (e) {
+    } catch {
       // File doesn't exist yet, start fresh
     }
 

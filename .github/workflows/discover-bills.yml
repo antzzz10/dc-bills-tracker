@@ -76,21 +76,13 @@ jobs:
         if: always()
         run: cat discovery-report.txt || echo "no report produced"
 
-      # Data-quality gates: block commit + deploy when red, but never block the email.
-      - name: Lint bill data (consistency + golden-label eval)
-        id: lint
+      # The data-quality gate: blocks commit + deploy when red, but never blocks the
+      # email. `npm test` runs ESLint, every scripts/test-*.js file, the bill-data lint,
+      # the build (which regenerates stats.json) and the published-claims check.
+      - name: Run all tests (npm test)
+        id: tests
         continue-on-error: true
-        run: node scripts/lint-bills.js
-
-      - name: Regenerate stats for the claims check
-        id: stats
-        continue-on-error: true
-        run: node scripts/generate-stats.js
-
-      - name: Check published claims (banner + summary)
-        id: claims
-        continue-on-error: true
-        run: node scripts/check-published-claims.js
+        run: npm test
 
       - name: Read discovery meta
         id: meta
@@ -126,9 +118,7 @@ jobs:
         if: always()
         env:
           DISCOVER_OUTCOME: ${{ steps.discover.outcome }}
-          LINT_OUTCOME: ${{ steps.lint.outcome }}
-          STATS_OUTCOME: ${{ steps.stats.outcome }}
-          CLAIMS_OUTCOME: ${{ steps.claims.outcome }}
+          TESTS_OUTCOME: ${{ steps.tests.outcome }}
           META_MISSING: ${{ steps.meta.outputs.meta_missing }}
           CHECK_FAILED: ${{ steps.meta.outputs.check_failed }}
           DEGRADED: ${{ steps.meta.outputs.degraded }}
@@ -139,7 +129,7 @@ jobs:
           RUN_ID: ${{ github.run_id }}
         run: |
           HEALTHY=true
-          for outcome in "$DISCOVER_OUTCOME" "$LINT_OUTCOME" "$STATS_OUTCOME" "$CLAIMS_OUTCOME"; do
+          for outcome in "$DISCOVER_OUTCOME" "$TESTS_OUTCOME"; do
             [ "$outcome" = "success" ] || HEALTHY=false
           done
           [ "$META_MISSING" = "false" ] || HEALTHY=false
@@ -188,7 +178,7 @@ jobs:
               case "$STATE" in
                 unhealthy)
                   echo "${BOX}<strong>What to do:</strong> open the <a href=\"https://github.com/${REPO}/actions/runs/${RUN_ID}\">run log</a> and ask Claude Code to diagnose it. Nothing was saved, so re-running discovery after the fix is safe. If you do nothing, next Monday's scan will try again and email you again.</div>"
-                  echo "<p><strong>The scan or its data gates failed. Nothing was committed or deployed, and the freshness stamp was not advanced.</strong> Step outcomes: discovery=${DISCOVER_OUTCOME}, lint=${LINT_OUTCOME}, stats=${STATS_OUTCOME}, claims=${CLAIMS_OUTCOME}, meta_missing=${META_MISSING}, checkFailed=${CHECK_FAILED}.</p>" ;;
+                  echo "<p><strong>The scan or its data gates failed. Nothing was committed or deployed, and the freshness stamp was not advanced.</strong> Step outcomes: discovery=${DISCOVER_OUTCOME}, tests=${TESTS_OUTCOME}, meta_missing=${META_MISSING}, checkFailed=${CHECK_FAILED}.</p>" ;;
                 added)
                   echo "${BOX}<strong>What to do:</strong><ol style=\"margin:6px 0 0 18px;padding:0\"><li><strong>Newly added bills</strong> ${ADDED_VERB} as provisional, which keeps them hidden on the site until classified. To classify them, ask Claude Code to <em>review the provisional bills in dc-bills-tracker</em>.</li><li><strong>Bills needing review</strong> (if any, below): click one decision link per bill, then <strong>Create</strong> on the GitHub page that opens. The issue records your decision and closes itself within a minute, and that bill is never emailed again. A bill you don't decide appears again in next Monday's email.</li></ol></div>" ;;
                 review_only)
@@ -288,8 +278,8 @@ jobs:
           VITE_POSTHOG_KEY: ${{ vars.VITE_POSTHOG_KEY }}
         run: |
           echo "Rebuilding and deploying site..."
-          npm run build
           git remote set-url origin https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git
+          # predeploy runs `npm test` (which builds) on the saved tree; a failure stops here.
           npm run deploy
           echo "✅ Deployment complete"
 

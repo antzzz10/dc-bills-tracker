@@ -8,7 +8,6 @@ function CategoryFilter({ categories, selectedCategories, toggleCategory }) {
       <div className="category-tags">
         {categories.map(category => {
           const isSelected = selectedCategories.includes(category.id)
-          const billCount = document.querySelectorAll(`[data-category="${category.id}"]`).length
 
           return (
             <button
