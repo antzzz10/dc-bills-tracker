@@ -43,3 +43,7 @@ bluesky-would-post.json
 # public/api/members-<congress>.json, is fetched rather than derived, so it IS tracked.
 public/api/statehood-cosponsors.json
 public/api/statehood-bill-history.json
+
+# Private planning docs, decisions and raw Codex reviews. Backed up to iCloud with
+# ~/Projects, never committed: this repository is public.
+/private/
