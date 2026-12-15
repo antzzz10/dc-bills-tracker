@@ -1,5 +1,5 @@
 {
-  "lastUpdated": "2026-12-10",
+  "lastUpdated": "2026-12-15",
   "lastChecked": "2026-12-14T04:35:51.933Z",
   "totalBills": 90,
   "introducedThisCongress": 108,
@@ -35,7 +35,7 @@
     "resolutions": 2,
     "riders": 16
   },
-  "provisionalAwaitingReview": 0,
+  "provisionalAwaitingReview": 1,
   "passed": [
     {
       "id": "hr2096",
