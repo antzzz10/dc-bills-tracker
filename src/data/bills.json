@@ -1,5 +1,5 @@
 {
-  "lastUpdated": "2026-12-10",
+  "lastUpdated": "2026-12-15",
   "lastChecked": "2026-12-14T04:35:51.933Z",
   "categories": [
     {
@@ -3137,6 +3137,44 @@
       "congressValidated": true,
       "congressValidatedDate": "2026-11-11",
       "passage": {}
+    },
+    {
+      "id": "hr11346",
+      "billNumbers": [
+        "H.R. 11346"
+      ],
+      "title": "To amend the definition of youth offender in the District of Columbia, and for other purposes.",
+      "sponsors": [
+        "Rep. Gill, Brandon [R-TX-26]"
+      ],
+      "description": "",
+      "category": "other",
+      "position": "oppose",
+      "type": "bill",
+      "priority": "watching",
+      "prioritySource": "auto-discovered",
+      "provisional": true,
+      "autoDiscovered": true,
+      "discoveredDate": "2026-12-15",
+      "relevanceScore": 45,
+      "congress": 119,
+      "congressValidated": true,
+      "congressValidatedDate": "2026-12-15",
+      "congressGovLink": "https://www.congress.gov/bill/119th-congress/house-bill/11346",
+      "status": {
+        "stage": null,
+        "lastAction": "Referred to the House Committee on Oversight and Government Reform.",
+        "lastActionDate": "2026-12-10",
+        "introducedDate": "2026-12-10",
+        "hasCommitteeHearing": false,
+        "hasCommitteeMarkup": false,
+        "hasFloorVote": false,
+        "cosponsors": 0,
+        "committees": [
+          "Oversight and Government Reform Committee"
+        ]
+      },
+      "attackType": "unknown"
     }
   ],
   "riders": [
