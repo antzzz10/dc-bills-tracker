@@ -1,13 +1,13 @@
 {
   "congress": 119,
-  "generatedAt": "2026-11-24T21:24:34.429Z",
+  "generatedAt": "2026-12-16T05:08:04.515Z",
   "source": "Congress.gov API: /member/congress/119?currentMember=true and /member/{bioguideId}",
   "counts": {
-    "house": 439,
-    "houseVoting": 433,
+    "house": 438,
+    "houseVoting": 432,
     "houseNonVoting": 6,
-    "senate": 100,
-    "total": 539
+    "senate": 99,
+    "total": 537
   },
   "members": [
     {
@@ -639,16 +639,6 @@
       "chamber": "house",
       "votingMember": true,
       "officialWebsiteUrl": "https://aguilar.house.gov/"
-    },
-    {
-      "bioguideId": "G000585",
-      "name": "Jimmy Gomez",
-      "party": "D",
-      "state": "CA",
-      "district": 34,
-      "chamber": "house",
-      "votingMember": true,
-      "officialWebsiteUrl": "https://gomez.house.gov/"
     },
     {
       "bioguideId": "T000474",
@@ -3861,24 +3851,14 @@
       "officialWebsiteUrl": "https://www.moreno.senate.gov"
     },
     {
-      "bioguideId": "H001104",
-      "name": "Jon Husted",
-      "party": "R",
-      "state": "OH",
-      "district": null,
-      "chamber": "senate",
-      "votingMember": true,
-      "officialWebsiteUrl": "https://www.husted.senate.gov/"
-    },
-    {
-      "bioguideId": "H001082",
-      "name": "Kevin Hern",
+      "bioguideId": "T000493",
+      "name": "Mark Tedford",
       "party": "R",
       "state": "OK",
       "district": 1,
       "chamber": "house",
       "votingMember": true,
-      "officialWebsiteUrl": "https://hern.house.gov"
+      "officialWebsiteUrl": "https://tedford.house.gov"
     },
     {
       "bioguideId": "B001317",
@@ -3921,16 +3901,6 @@
       "officialWebsiteUrl": "https://bice.house.gov"
     },
     {
-      "bioguideId": "A000383",
-      "name": "Alan Armstrong",
-      "party": "R",
-      "state": "OK",
-      "district": null,
-      "chamber": "senate",
-      "votingMember": true,
-      "officialWebsiteUrl": "https://www.armstrong.senate.gov/"
-    },
-    {
       "bioguideId": "L000575",
       "name": "James Lankford",
       "party": "R",
@@ -3939,6 +3909,16 @@
       "chamber": "senate",
       "votingMember": true,
       "officialWebsiteUrl": "https://www.lankford.senate.gov"
+    },
+    {
+      "bioguideId": "H001082",
+      "name": "Kevin Hern",
+      "party": "R",
+      "state": "OK",
+      "district": null,
+      "chamber": "senate",
+      "votingMember": true,
+      "officialWebsiteUrl": "https://www.hern.senate.gov/"
     },
     {
       "bioguideId": "B001278",
