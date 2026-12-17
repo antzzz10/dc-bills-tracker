@@ -1,6 +1,6 @@
 {
-  "lastUpdated": "2026-12-15",
-  "lastChecked": "2026-12-16T21:59:07.421Z",
+  "lastUpdated": "2026-12-17",
+  "lastChecked": "2026-12-17T17:19:27.094Z",
   "categories": [
     {
       "id": "abolishing",
@@ -3163,18 +3163,19 @@
       "congressGovLink": "https://www.congress.gov/bill/119th-congress/house-bill/11346",
       "status": {
         "stage": null,
-        "lastAction": "Referred to the House Committee on Oversight and Government Reform.",
-        "lastActionDate": "2026-12-10",
+        "lastAction": "On motion to suspend the rules and pass the bill Failed by the Yeas and Nays: (2/3 required): 217 - 206 (Roll no. 374).",
+        "lastActionDate": "2026-12-16",
         "introducedDate": "2026-12-10",
         "hasCommitteeHearing": false,
         "hasCommitteeMarkup": false,
-        "hasFloorVote": false,
+        "hasFloorVote": true,
         "cosponsors": 0,
         "committees": [
           "Oversight and Government Reform Committee"
         ]
       },
-      "attackType": "unknown"
+      "attackType": "unknown",
+      "passage": {}
     }
   ],
   "riders": [
