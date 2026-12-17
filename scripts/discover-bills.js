@@ -666,11 +666,6 @@ async function discoverFromSubject() {
     let hasMore = true;
 
     while (hasMore) {
-      const url = `${API_BASE_URL}/bill?api_key=${CONGRESS_API_KEY}&limit=${limit}&offset=${offset}&congress=${CONGRESS_NUMBER}`;
-      // The subject endpoint is per-bill, so we query bills and check subjects
-      // Actually, we can search by subject directly
-      const subjectUrl = `${API_BASE_URL}/bill/${CONGRESS_NUMBER}?api_key=${CONGRESS_API_KEY}&limit=${limit}&offset=${offset}&sort=updateDate+desc`;
-
       // Congress.gov API doesn't have a direct subject search endpoint for bill listing
       // Instead, we'll use the subject endpoint to find bills tagged with "District of Columbia"
       const searchUrl = `${API_BASE_URL}/bill?api_key=${CONGRESS_API_KEY}&limit=${limit}&offset=${offset}&congress=${CONGRESS_NUMBER}&sort=updateDate+desc`;
@@ -702,7 +697,6 @@ async function discoverFromSubject() {
 
   // Alternative: Use the subjects endpoint directly
   try {
-    const subjectUrl = `${API_BASE_URL}/bill/${CONGRESS_NUMBER}?api_key=${CONGRESS_API_KEY}&limit=250&sort=updateDate+desc`;
     // We'll check subjects during the detail-fetch phase instead
     // The subject channel primarily works by adding bonus score during scoring
     log('  Subject matching will be applied during detail-fetch scoring phase');

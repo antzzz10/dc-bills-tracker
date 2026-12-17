@@ -155,7 +155,7 @@ const stats = {
 const apiDir = join(__dirname, '../public/api');
 try {
   mkdirSync(apiDir, { recursive: true });
-} catch (e) {
+} catch {
   // Directory already exists
 }
 

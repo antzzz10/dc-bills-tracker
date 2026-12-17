@@ -38,6 +38,7 @@ npm run dev          # Start dev server with hot reload
 npm run build        # Build for production
 npm run preview      # Preview production build locally
 npm run lint         # Run ESLint
+npm test             # Everything: ESLint, scripts/test-*.js, lint-bills, build, claims check
 ```
 
 ### Deployment
@@ -52,7 +53,7 @@ npm run deploy:staging      # Deploy to staging environment
 - React 19 (latest version) with functional components
 - Use JSX for components
 - Component files use `.jsx` extension
-- ESLint is configured - run `npm run lint` before committing
+- ESLint is configured and clean - `npm test` (which includes it) must pass before committing
 
 ### Component Organization
 - Small, focused components in `src/components/`

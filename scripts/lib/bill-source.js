@@ -58,7 +58,7 @@ export function parseBillStatus(xml, { congress, billType, number }) {
   let b;
   try {
     b = parser.parse(xml)?.billStatus?.bill;
-  } catch (error) {
+  } catch {
     throw new Error('malformed XML');
   }
   if (!b) throw new Error('no <bill> element');

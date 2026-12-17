@@ -62,43 +62,18 @@ jobs:
           CONGRESS_API_KEY: ${{ secrets.CONGRESS_API_KEY }}
         run: node scripts/monitor-bills.js > monitoring-report.txt
 
-      # Data-quality gate: if the updated bills.json fails consistency checks or
-      # drifts from golden labels, fail here so nothing is committed or deployed.
-      # Offline tests for the statehood-bill cosponsor fetch: pagination, withdrawals,
-      # retries and the keep-last-complete-list rule.
-      - name: Test statehood cosponsor fetch (offline)
-        run: node scripts/test-statehood.js
-
-      # Offline tests for reading Senate tallies from senate.gov's XML records.
-      - name: Test Senate vote parsing (offline)
-        run: node scripts/test-senate-votes.js
-
-      - name: Test headline count wording (offline)
-        run: node scripts/test-progress-split.js
-
-      # Where a bill record is read from: the GovInfo bulk-file reader and the switch to it
-      # when Congress.gov does not answer.
-      - name: Test bill sources (offline)
-        run: node scripts/test-bill-source.js
-
-      # The statehood bill's cosponsor list when it is read from GovInfo's bulk file.
-      - name: Test statehood list from the bulk file (offline)
-        run: node scripts/test-statehood-bulk.js
-
-      - name: Test filtered links (offline)
-        run: node scripts/test-url-filters.js
-
-      - name: Lint bill data (consistency + golden-label eval)
-        run: node scripts/lint-bills.js
-
-      - name: Regenerate stats for the claims check
-        run: node scripts/generate-stats.js
-
-      # Claims gate: lint-bills.js validates the data's shape; this renders the sentences
-      # the page will actually show and asserts each against bills.json. Every falsehood
+      # The gate before anything is committed or deployed: `npm test` runs ESLint, every
+      # scripts/test-*.js file, the bill-data lint (consistency + golden labels), the build
+      # (which regenerates stats.json) and the published-claims check, which renders the
+      # sentences the page will show and asserts each against bills.json. Every falsehood
       # this site has published came from well-formed data, so shape alone is not enough.
-      - name: Check published claims (banner + summary)
-        run: node scripts/check-published-claims.js
+      # One command, so a new test file is gated here without editing this workflow.
+      # continue-on-error so a red gate still reaches the report upload and the email;
+      # the commit and deploy key on its outcome, and the last step fails the run.
+      - name: Run all tests (npm test)
+        id: tests
+        continue-on-error: true
+        run: npm test
 
       - name: Check for unvalidated bills
         run: |
@@ -179,7 +154,7 @@ jobs:
           retention-days: 90
 
       - name: Commit and push updates
-        if: steps.check_changes.outputs.has_changes == 'true' && github.event.inputs.dry_run != 'true' && steps.summary_meta.outputs.check_failed != 'true'
+        if: steps.check_changes.outputs.has_changes == 'true' && github.event.inputs.dry_run != 'true' && steps.summary_meta.outputs.check_failed != 'true' && steps.tests.outcome == 'success'
         run: |
           git config --global user.name 'DC Bills Monitor'
           git config --global user.email 'github-actions[bot]@users.noreply.github.com'
@@ -216,12 +191,12 @@ jobs:
                 exit 1
               fi
               git rebase -q origin/main || { git rebase --abort; exit 1; }
-              node scripts/lint-bills.js && node scripts/generate-stats.js && node scripts/check-published-claims.js || exit 1
+              npm test || exit 1
             done
           fi
 
       - name: Rebuild and deploy site
-        if: steps.check_changes.outputs.has_changes == 'true' && github.event.inputs.dry_run != 'true' && steps.summary_meta.outputs.check_failed != 'true'
+        if: steps.check_changes.outputs.has_changes == 'true' && github.event.inputs.dry_run != 'true' && steps.summary_meta.outputs.check_failed != 'true' && steps.tests.outcome == 'success'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Publishable client key, inlined into the HTML by Vite at build time.
@@ -231,11 +206,10 @@ jobs:
           VITE_POSTHOG_KEY: ${{ vars.VITE_POSTHOG_KEY }}
         run: |
           echo "Rebuilding and deploying site..."
-          npm run build
-
           # Configure git for gh-pages to use GITHUB_TOKEN
           git remote set-url origin https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git
 
+          # predeploy runs `npm test` (which builds) on the saved tree; a failure stops here.
           npm run deploy
           echo "✅ Deployment complete"
 
@@ -257,6 +231,8 @@ jobs:
               || steps.summary_meta.outputs.check_failed == 'true'
               && format('⚠️ DC Bills: CHECK FAILED — {0}/{1} lookups errored, data NOT verified',
                         steps.summary_meta.outputs.error_count, steps.summary_meta.outputs.total_bills)
+              || steps.tests.outcome != 'success'
+              && '⚠️ DC Bills: TESTS FAILED (npm test) — data NOT saved or deployed'
               || (steps.summary_meta.outputs.has_meaningful_changes == 'true'
                   && format('DC Bills: notable changes found - {0}', steps.check_changes.outputs.timestamp)
                   || format('DC Bills: no notable changes - {0}', steps.check_changes.outputs.timestamp)) }}
@@ -269,9 +245,14 @@ jobs:
       # Without this the job went green on 2026-07-26 with 77/77 lookups failing, and the
       # only signal was the freshness watchdog 19 hours later.
       - name: Fail the run when the check was unhealthy
-        if: steps.summary_meta.outputs.check_failed == 'true'
+        if: steps.summary_meta.outputs.check_failed == 'true' || steps.tests.outcome != 'success'
         run: |
-          if [ "${{ steps.summary_meta.outputs.planning_failed }}" = "true" ]; then
+          if [ "${{ steps.tests.outcome }}" != "success" ]; then
+            echo "::error::npm test failed (see the 'Run all tests' step). Nothing was committed or deployed."
+          fi
+          if [ "${{ steps.summary_meta.outputs.check_failed }}" != "true" ]; then
+            exit 1
+          elif [ "${{ steps.summary_meta.outputs.planning_failed }}" = "true" ]; then
             echo "::error::Bluesky post planning failed (see the monitor log). Nothing was committed or deployed, and lastChecked was not stamped."
           else
             echo "::error::Bill check unhealthy: ${{ steps.summary_meta.outputs.error_count }}/${{ steps.summary_meta.outputs.total_bills }} lookups failed. Nothing was committed or deployed, and lastChecked was not stamped."
