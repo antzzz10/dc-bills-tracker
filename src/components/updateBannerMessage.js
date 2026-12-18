@@ -27,6 +27,59 @@ export function introductionDate(bill) {
   return null
 }
 
+// A House floor vote on passing the measure that failed, read from Congress.gov's own
+// last-action text. On 2026-12-16 H.R. 11346 failed 217-206 under suspension of the rules
+// and the banner went on announcing its introduction, because a failed vote sets no stage
+// and nothing else here looked at it.
+//
+// Deliberately narrow, because the sentence it produces is published:
+// - Only these openings, spelled out in full: "On passage", and "On motion to suspend
+//   the rules and pass the bill / pass the resolution / agree to the resolution", each
+//   optionally ", as amended". A failed amendment, a motion to recommit, or a motion
+//   naming anything else is never announced as the measure failing.
+// - The tally must itself be a failure (short of two-thirds, or not a majority). Text
+//   that says "Failed" over a winning tally is a record to distrust, not to publish.
+// - The entry must carry exactly one bill number. The action text does not say which
+//   companion the House voted on, so an entry holding "S. 10" and "H.R. 10" is skipped
+//   rather than guessed at.
+// `status.hasFloorVote` is no help: the monitor sets it for any action text containing
+// "vote" or "floor". Senate wording is not covered; no tracked bill has failed a Senate
+// passage vote, so there is no real line to build the pattern from.
+const HOUSE_FAILED_PASSAGE = /^On (?:passage|motion to suspend the rules and (?:pass the bill|pass the resolution|agree to the resolution)(?:, as amended)?) Failed by (?:the Yeas and Nays|recorded vote): (\(2\/3 required\): )?(\d{1,3}) - (\d{1,3}) \(Roll no\. (\d+)\)\.?$/
+
+export function failedHouseVote(bill) {
+  const date = bill.status?.lastActionDate
+  const match = HOUSE_FAILED_PASSAGE.exec(bill.status?.lastAction || '')
+  if (!isCalendarDate(date) || !match) return null
+  if ((bill.billNumbers || []).length !== 1) return null
+  const twoThirds = Boolean(match[1])
+  const yeas = Number(match[2])
+  const nays = Number(match[3])
+  // 435 members vote on passage. A tally beyond that, or an empty one, is a damaged record.
+  if (yeas + nays < 1 || yeas + nays > 435) return null
+  const carried = twoThirds ? yeas * 3 >= (yeas + nays) * 2 : yeas > nays
+  if (carried) return null
+  return { date, twoThirds, yeas, nays, rollCall: Number(match[4]) }
+}
+
+// A YYYY-MM-DD string naming a day that exists. JavaScript quietly turns "2026-02-30"
+// into March 2, which would then be published as the date of the vote.
+export function isCalendarDate(dateString) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateString || '')
+  if (!m) return false
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
+  return d.getUTCFullYear() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3])
+}
+
+// Whole calendar days from a YYYY-MM-DD date to today, both read as local dates.
+// Counted in days, not elapsed hours divided by 24: across a daylight-saving change a
+// local day is 23 or 25 hours long, which let an eight-day-old vote pass as seven.
+export function calendarDaysSince(dateString, now = new Date()) {
+  const [year, month, day] = dateString.split('-').map(Number)
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
+  return Math.round((today - Date.UTC(year, month - 1, day)) / 86400000)
+}
+
 export function getUpdateBannerMessage({ passedBills = [], upcomingFloorVotes = [], allBills = [] }) {
   // Check for newly introduced bills (within last 7 days), keyed off the official
   // introduction date. Action text can't tell: "Referred to..." also describes a later
@@ -38,6 +91,43 @@ export function getUpdateBannerMessage({ passedBills = [], upcomingFloorVotes = 
     const daysSince = Math.floor((Date.now() - parseLocalDate(introduced)) / (1000 * 60 * 60 * 24))
     return daysSince >= 0 && daysSince <= 7
   }).sort((a, b) => introductionDate(b).localeCompare(introductionDate(a)))
+
+  // A bill that failed a House passage vote in the last 7 days (the same window as a new
+  // introduction). A bill that has reached a stage is left to the passage rules below;
+  // that also skips a Senate-passed bill that then fails in the House, which is rare
+  // enough to leave unannounced rather than risk a sentence that reads against its stage.
+  const recentlyFailed = allBills
+    .filter(bill => !bill.status?.stage)
+    .map(bill => ({ bill, vote: failedHouseVote(bill) }))
+    .filter(({ vote }) => vote && calendarDaysSince(vote.date) >= 0 && calendarDaysSince(vote.date) <= 7)
+    .sort((a, b) => b.vote.date.localeCompare(a.vote.date))
+
+  // This rule only ever steps in front of the rules below; it changes nothing about them.
+  // It speaks when the failed vote is at least as new as the newest recent introduction
+  // (a bill that has been voted on is no longer news for having been introduced) and newer
+  // than every recorded passage. Otherwise it steps aside and the existing rules decide
+  // exactly as they did before it existed. `latestPassage` takes every passage date as
+  // stored, so a passage on the same day or later, however it is dated, means silence here.
+  const latestPassage = passedBills
+    .map(bill => [bill.passage?.house?.date, bill.passage?.senate?.date].filter(Boolean).sort().pop())
+    .filter(Boolean).sort().pop() || ''
+  if (recentlyFailed.length > 0 &&
+      (recentlyIntroduced.length === 0 ||
+       recentlyFailed[0].vote.date >= introductionDate(recentlyIntroduced[0])) &&
+      recentlyFailed[0].vote.date > latestPassage) {
+    const { bill, vote } = recentlyFailed[0]
+    const formattedDate = parseLocalDate(vote.date).toLocaleDateString('en-US', {
+      month: 'long',
+      day: 'numeric',
+      year: 'numeric'
+    })
+    const tally = `${vote.yeas}-${vote.nays}${vote.twoThirds ? ', two-thirds needed' : ''}`
+    return {
+      icon: 'megaphone',
+      date: formattedDate,
+      message: `${bill.billNumbers[0]} failed in the House (${tally}).`
+    }
+  }
 
   // Prioritize showing newly introduced bills
   if (recentlyIntroduced.length > 0) {
