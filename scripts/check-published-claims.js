@@ -22,6 +22,7 @@ import { dirname, join } from 'path';
 import { CURRENT_CONGRESS } from './config.js';
 
 import { getUpdateBannerMessage, introductionDate } from '../src/components/updateBannerMessage.js';
+import { checkFailedVoteClaim } from './lib/failed-vote-claim.js';
 import {
   getPageSummaryFacts,
   headlineNoun,
@@ -219,6 +220,12 @@ if (banner) {
     if (claimed !== independentCount(recent)) {
       fail(message, `claims ${claimed} passed; data holds ${independentCount(recent)} measures passed in the last 30 days`);
     }
+  }
+
+  // "H.R. X failed in the House (Y-Z[, two-thirds needed])." — checked against the stored
+  // record by code that shares nothing with the banner (scripts/lib/failed-vote-claim.js).
+  for (const problem of checkFailedVoteClaim(message, banner.date, data.bills || []) || []) {
+    fail(message, problem);
   }
 
   // "X introduced: <title>" — must correspond to a real introduction within the last week.
