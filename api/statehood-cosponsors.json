@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-20T18:04:47.931Z",
+  "generatedAt": "2026-12-21T21:31:53.659Z",
   "source": "Congress.gov API, bill cosponsors endpoint (withdrawn cosponsors excluded), checked daily by the bill tracker. Where a row has listSource \"govinfo\", the API did not answer on its last check and the list was confirmed unchanged against GovInfo's bulk bill-status file",
   "bills": [
     {
