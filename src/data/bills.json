@@ -1,5 +1,5 @@
 {
-  "lastUpdated": "2026-12-17",
+  "lastUpdated": "2026-12-21",
   "lastChecked": "2026-12-20T18:04:41.256Z",
   "categories": [
     {
@@ -3176,6 +3176,44 @@
       },
       "attackType": "unknown",
       "passage": {}
+    },
+    {
+      "id": "s5980",
+      "billNumbers": [
+        "S. 5980"
+      ],
+      "title": "A bill to amend the definition of youth offender in the District of Columbia, and for other purposes.",
+      "sponsors": [
+        "Sen. Moody, Ashley [R-FL]"
+      ],
+      "description": "",
+      "category": "other",
+      "position": "oppose",
+      "type": "bill",
+      "priority": "watching",
+      "prioritySource": "auto-discovered",
+      "provisional": true,
+      "autoDiscovered": true,
+      "discoveredDate": "2026-12-21",
+      "relevanceScore": 45,
+      "congress": 119,
+      "congressValidated": true,
+      "congressValidatedDate": "2026-12-21",
+      "congressGovLink": "https://www.congress.gov/bill/119th-congress/senate-bill/5980",
+      "status": {
+        "stage": null,
+        "lastAction": "Read twice and referred to the Committee on Homeland Security and Governmental Affairs.",
+        "lastActionDate": "2026-12-16",
+        "introducedDate": "2026-12-16",
+        "hasCommitteeHearing": false,
+        "hasCommitteeMarkup": false,
+        "hasFloorVote": false,
+        "cosponsors": 0,
+        "committees": [
+          "Homeland Security and Governmental Affairs Committee"
+        ]
+      },
+      "attackType": "unknown"
     }
   ],
   "riders": [
