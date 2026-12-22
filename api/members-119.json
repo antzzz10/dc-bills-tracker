@@ -1,13 +1,13 @@
 {
   "congress": 119,
-  "generatedAt": "2026-12-16T05:08:04.515Z",
+  "generatedAt": "2026-12-22T18:06:35.944Z",
   "source": "Congress.gov API: /member/congress/119?currentMember=true and /member/{bioguideId}",
   "counts": {
     "house": 438,
     "houseVoting": 432,
     "houseNonVoting": 6,
-    "senate": 99,
-    "total": 537
+    "senate": 100,
+    "total": 538
   },
   "members": [
     {
@@ -3849,6 +3849,16 @@
       "chamber": "senate",
       "votingMember": true,
       "officialWebsiteUrl": "https://www.moreno.senate.gov"
+    },
+    {
+      "bioguideId": "B000944",
+      "name": "Sherrod Brown",
+      "party": "D",
+      "state": "OH",
+      "district": null,
+      "chamber": "senate",
+      "votingMember": true,
+      "officialWebsiteUrl": "https://www.brown.senate.gov/"
     },
     {
       "bioguideId": "T000493",
