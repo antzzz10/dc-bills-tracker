@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-22T20:02:52.411Z",
+  "generatedAt": "2026-12-23T19:58:23.501Z",
   "source": "Congress.gov API, bill cosponsors endpoint (withdrawn cosponsors excluded), checked daily by the bill tracker. Where a row has listSource \"govinfo\", the API did not answer on its last check and the list was confirmed unchanged against GovInfo's bulk bill-status file",
   "bills": [
     {
@@ -23,8 +23,7 @@
       },
       "congressGovUrl": "https://www.congress.gov/bill/119th-congress/house-bill/51",
       "complete": true,
-      "checkedAt": "2026-12-22T20:01:42.098Z",
-      "listSource": "govinfo",
+      "checkedAt": "2026-12-23T19:54:58.476Z",
       "cosponsors": [
         {
           "bioguideId": "A000370",
@@ -1980,7 +1979,7 @@
       },
       "congressGovUrl": "https://www.congress.gov/bill/119th-congress/senate-bill/51",
       "complete": true,
-      "checkedAt": "2026-12-22T20:02:24.123Z",
+      "checkedAt": "2026-12-23T19:56:27.445Z",
       "listSource": "govinfo",
       "cosponsors": [
         {
