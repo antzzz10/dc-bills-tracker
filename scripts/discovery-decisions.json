@@ -87,8 +87,10 @@
       "congress": 119,
       "displayNumber": "S. 1353",
       "title": "Second Division Memorial modifications extension",
-      "decidedAt": "2026-10-09",
-      "source": "initial triage (Andria-approved)"
+      "decidedAt": "2026-12-28",
+      "actionDateReviewed": "2026-12-21",
+      "issue": 7,
+      "source": "https://github.com/antzzz10/dc-bills-tracker/issues/7"
     },
     "s2546": {
       "decision": "not_relevant",
