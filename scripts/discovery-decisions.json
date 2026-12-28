@@ -99,6 +99,15 @@
       "title": "National Emergency Medical Services Memorial authority extension",
       "decidedAt": "2026-10-09",
       "source": "initial triage (Andria-approved)"
+    },
+    "s7": {
+      "decision": "not_relevant",
+      "congress": 119,
+      "displayNumber": "S. 7",
+      "decidedAt": "2026-12-28",
+      "actionDateReviewed": "2026-12-20",
+      "issue": 8,
+      "source": "https://github.com/antzzz10/dc-bills-tracker/issues/8"
     }
   }
 }
