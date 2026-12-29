@@ -1,13 +1,13 @@
 {
   "congress": 119,
-  "generatedAt": "2026-12-22T18:06:35.944Z",
+  "generatedAt": "2026-12-29T18:58:38.794Z",
   "source": "Congress.gov API: /member/congress/119?currentMember=true and /member/{bioguideId}",
   "counts": {
-    "house": 438,
-    "houseVoting": 432,
+    "house": 437,
+    "houseVoting": 431,
     "houseNonVoting": 6,
     "senate": 100,
-    "total": 538
+    "total": 537
   },
   "members": [
     {
@@ -869,16 +869,6 @@
       "chamber": "house",
       "votingMember": true,
       "officialWebsiteUrl": "https://hurd.house.gov/"
-    },
-    {
-      "bioguideId": "B000825",
-      "name": "Lauren Boebert",
-      "party": "R",
-      "state": "CO",
-      "district": 4,
-      "chamber": "house",
-      "votingMember": true,
-      "officialWebsiteUrl": "https://boebert.house.gov"
     },
     {
       "bioguideId": "C001137",
