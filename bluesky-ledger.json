@@ -1,6 +1,6 @@
 {
   "seededAt": "2026-11-14T13:42:52.807Z",
-  "updatedAt": "2026-12-31T20:56:39.555Z",
+  "updatedAt": "2027-01-01T21:04:20.819Z",
   "entries": {
     "hr6578": {
       "measure": "119:H.R.6578",
@@ -235,7 +235,7 @@
     "sconres7-lee": {
       "measure": "119:S.CON.RES.7",
       "stage": null,
-      "cosponsors": 0
+      "cosponsors": null
     },
     "hr1968-budget": {
       "measure": "119:H.R.1968",
